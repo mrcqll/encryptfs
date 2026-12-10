@@ -1,0 +1,20 @@
+{% extends "files/base.html" %}
+{% load static %}
+
+{% block content %}
+<section class="card">
+    <h1>Shared file</h1>
+    {% if denied %}
+    <p role="alert">This share link is unavailable.</p>
+    {% else %}
+    <p id="share-status">Open the full share link you received to download the file.</p>
+    <form method="post" id="shared-download">
+        {% csrf_token %}
+        <input name="token" type="hidden">
+        <button type="submit" disabled>Download shared file</button>
+    </form>
+    <noscript>JavaScript is required to read the share link.</noscript>
+    <script src="{% static 'files/shared.js' %}" defer></script>
+    {% endif %}
+</section>
+{% endblock %}

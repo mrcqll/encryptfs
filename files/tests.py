@@ -1,3 +1,316 @@
-from django.test import TestCase
+import hashlib
+import secrets
+from datetime import timedelta
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-# Create your tests here.
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.db import DatabaseError, connection
+from django.db.migrations.executor import MigrationExecutor
+from django.test import Client, TestCase, TransactionTestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from .models import Activity, EncryptedObject, LoginEmail, Share, UploadedFile
+
+PASSWORD = "Reviewer-synthetic-passphrase-902"
+DATA = b"<!doctype html><title>Synthetic fixture</title>\x00\xff"
+FILENAME = "résumé.html"
+
+
+@override_settings(
+    SECURE_SSL_REDIRECT=False,
+    SESSION_COOKIE_SECURE=False,
+    CSRF_COOKIE_SECURE=False,
+    FILE_ENCRYPTION_KEY=secrets.token_bytes(32),
+)
+class MilestoneTests(TestCase):
+    def setUp(self):
+        self.storage = TemporaryDirectory()
+        self.addCleanup(self.storage.cleanup)
+        storage_settings = override_settings(MEDIA_ROOT=self.storage.name)
+        storage_settings.enable()
+        self.addCleanup(storage_settings.disable)
+
+        self.users = get_user_model()
+        self.owner = self.users.objects.create_user("owner", email="owner@example.test", password=PASSWORD)
+        self.other = self.users.objects.create_user("other")
+        LoginEmail.objects.create(user=self.owner, email=self.owner.email)
+        self.client.force_login(self.owner)
+        self.recipient = Client()
+
+    def upload(self, name=FILENAME, data=DATA):
+        response = self.client.post(reverse("upload"), {"file": SimpleUploadedFile(name, data)})
+        self.assertRedirects(response, reverse("dashboard"))
+        return UploadedFile.objects.latest("pk")
+
+    def share(self, upload):
+        response = self.client.post(reverse("shares", args=[upload.pk]), {"duration": 15})
+        self.assertEqual(response.status_code, 200)
+        token = response.context["link"].split("#", 1)[1]
+        self.assertContains(response, token)
+        self.assertIn("no-store", response["Cache-Control"])
+        share = upload.shares.latest("pk")
+        self.assertEqual(share.token_digest, hashlib.sha256(token.encode()).hexdigest())
+        self.assertNotContains(self.client.get(reverse("shares", args=[upload.pk])), token)
+        return share, token
+
+    def test_registration_login_and_logout(self):
+        response = self.recipient.post(reverse("register"), {
+            "email": "NEW@Example.test", "password": PASSWORD, "confirm_password": PASSWORD,
+        })
+        self.assertRedirects(response, reverse("dashboard"))
+        identity = LoginEmail.objects.get(pk="new@example.test")
+        self.assertTrue(identity.user.check_password(PASSWORD))
+        self.assertNotEqual(identity.user.password, PASSWORD)
+        self.assertEqual(self.recipient.get(reverse("logout")).status_code, 405)
+        self.assertRedirects(self.recipient.post(reverse("logout")), reverse("login"))
+        self.assertRedirects(self.recipient.post(reverse("login"), {
+            "email": "NEW@example.test", "password": PASSWORD,
+        }), reverse("dashboard"))
+
+    def test_registration_validation(self):
+        for email, password, expected in [
+            ("OWNER@example.test", PASSWORD, "already registered"),
+            ("invalid", PASSWORD, "Enter a valid email address"),
+            ("new@example.test", "123", "too short"),
+        ]:
+            with self.subTest(email=email):
+                response = self.recipient.post(reverse("register"), {
+                    "email": email, "password": password, "confirm_password": password,
+                })
+                self.assertContains(response, expected)
+        self.assertEqual(self.users.objects.count(), 2)
+
+    def test_private_routes_require_authentication(self):
+        for name, args, method in [
+            ("dashboard", [], "get"), ("activity", [], "get"), ("upload", [], "post"),
+            ("download", [1], "get"), ("delete_confirm", [1], "get"), ("delete", [1], "post"),
+            ("shares", [1], "get"), ("shares", [1], "post"), ("revoke", [1, 1], "post"),
+        ]:
+            with self.subTest(name=name, method=method):
+                response = getattr(self.recipient, method)(reverse(name, args=args))
+                self.assertEqual(response.status_code, 302)
+                self.assertTrue(response["Location"].startswith(reverse("login") + "?"))
+
+    def test_mutations_require_csrf_and_post(self):
+        upload = self.upload()
+        share, token = self.share(upload)
+        secured = Client(enforce_csrf_checks=True)
+        secured.force_login(self.owner)
+        for name, args in [("delete", [upload.pk]), ("revoke", [upload.pk, share.pk]), ("logout", [])]:
+            url = reverse(name, args=args)
+            self.assertEqual(secured.get(url).status_code, 405)
+            self.assertEqual(secured.post(url).status_code, 403)
+        for name, args in [("shares", [upload.pk]), ("upload", [])]:
+            self.assertEqual(secured.post(reverse(name, args=args)).status_code, 403)
+        self.assertEqual(Client(enforce_csrf_checks=True).post(
+            reverse("shared"), {"token": token},
+        ).status_code, 403)
+
+    @override_settings(MAX_UPLOAD_BYTES=8)
+    def test_configurable_limit(self):
+        response = self.client.post(reverse("upload"), {"file": SimpleUploadedFile("large.txt", b"x" * 9)})
+        self.assertContains(response, "exceeds the upload limit")
+        self.assertFalse(UploadedFile.objects.exists())
+        self.assertFalse(EncryptedObject.objects.exists())
+        self.assertFalse(Activity.objects.exists())
+        self.upload("allowed.txt", b"x" * 8)
+
+    @patch("files.views.log_activity", side_effect=DatabaseError)
+    def test_failed_upload_rolls_back_file_and_ciphertext(self, log_activity):
+        with self.assertLogs("files.security", level="WARNING"):
+            response = self.client.post(reverse("upload"), {
+                "file": SimpleUploadedFile(FILENAME, DATA),
+            })
+        self.assertContains(response, "The upload could not be saved")
+        log_activity.assert_called_once()
+        self.assertFalse(UploadedFile.objects.exists())
+        self.assertFalse(EncryptedObject.objects.exists())
+
+    def test_ciphertext_and_owner_download(self):
+        upload = self.upload()
+        second = self.upload()
+        self.assertEqual(upload.original_name, FILENAME)
+        self.assertEqual(upload.size, len(DATA))
+        self.assertFalse(upload.file)
+        self.assertNotIn(DATA, upload.encrypted.payload)
+        self.assertNotEqual(upload.encrypted.payload[:12], second.encrypted.payload[:12])
+        self.assertFalse(list(Path(self.storage.name).rglob("*")))
+        response = self.client.get(reverse("download", args=[upload.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(b"".join(response.streaming_content), DATA)
+        self.assertEqual(response["Content-Disposition"], "attachment; filename*=utf-8''r%C3%A9sum%C3%A9.html")
+        self.assertEqual(response["Content-Type"], "application/octet-stream")
+        self.assertEqual(response["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(response["Referrer-Policy"], "same-origin")
+        self.assertEqual(self.recipient.get(f"/uploads/{FILENAME}").status_code, 404)
+        dashboard = self.client.get(reverse("dashboard"))
+        self.assertContains(dashboard, FILENAME)
+        self.assertIn("script-src 'self'", dashboard["Content-Security-Policy"])
+        self.assertIn("no-store", dashboard["Cache-Control"])
+
+    def test_filename_is_escaped(self):
+        self.upload("budget <draft>.txt")
+        response = self.client.get(reverse("dashboard"))
+        self.assertContains(response, "budget &lt;draft&gt;.txt")
+        self.assertNotContains(response, "budget <draft>.txt")
+
+    def test_other_account_cannot_access_files_or_activity(self):
+        upload = self.upload()
+        share, _ = self.share(upload)
+        self.recipient.force_login(self.other)
+        for name, args, method in [
+            ("download", [upload.pk], "get"), ("delete_confirm", [upload.pk], "get"),
+            ("delete", [upload.pk], "post"), ("shares", [upload.pk], "get"),
+            ("shares", [upload.pk], "post"), ("revoke", [upload.pk, share.pk], "post"),
+        ]:
+            with self.subTest(name=name, method=method), self.assertLogs("files.security", level="WARNING"):
+                self.assertEqual(getattr(self.recipient, method)(reverse(name, args=args)).status_code, 404)
+        self.assertNotContains(self.recipient.get(reverse("dashboard")), FILENAME)
+        self.assertContains(self.recipient.get(reverse("activity")), "No file activity yet.")
+        self.assertTrue(UploadedFile.objects.filter(pk=upload.pk).exists())
+        self.assertIsNone(Share.objects.get(pk=share.pk).revoked_at)
+
+    def test_public_download_and_generic_denials(self):
+        upload = self.upload()
+        share, token = self.share(upload)
+        route = reverse("shared")
+        self.assertContains(self.recipient.get(route), "Download shared file")
+        valid = self.recipient.post(route, {"token": token})
+        self.assertEqual(b"".join(valid.streaming_content), DATA)
+        invalid = self.recipient.post(route, {"token": "Z" * 43})
+        Share.objects.filter(pk=share.pk).update(expires_at=timezone.now() - timedelta(seconds=1))
+        expired = self.recipient.post(route, {"token": token})
+        Share.objects.filter(pk=share.pk).update(expires_at=timezone.now() + timedelta(minutes=1))
+        self.client.post(reverse("revoke", args=[upload.pk, share.pk]))
+        revoked = self.recipient.post(route, {"token": token})
+        for response in (invalid, expired, revoked):
+            self.assertContains(response, "This share link is unavailable.", status_code=404)
+        self.assertEqual(invalid.context["denied"], revoked.context["denied"])
+        self.assertEqual(Activity.objects.filter(kind=Activity.Kind.SHARED_DOWNLOAD).count(), 1)
+        self.assertContains(self.client.get(reverse("shares", args=[upload.pk])), "Revoked")
+        self.assertEqual(
+            b"".join(self.client.get(reverse("download", args=[upload.pk])).streaming_content), DATA,
+        )
+
+    def test_expiration_validation(self):
+        upload = self.upload()
+        for duration in [0, 10081, "invalid"]:
+            response = self.client.post(reverse("shares", args=[upload.pk]), {"duration": duration})
+            self.assertIsNone(response.context["link"])
+        self.assertFalse(Share.objects.exists())
+
+    def test_owner_deletion_and_activity(self):
+        upload = self.upload()
+        share, token = self.share(upload)
+        self.client.get(reverse("download", args=[upload.pk])).close()
+        self.recipient.post(reverse("shared"), {"token": token}).close()
+        self.client.post(reverse("revoke", args=[upload.pk, share.pk]))
+        self.client.post(reverse("revoke", args=[upload.pk, share.pk]))
+        response = self.client.post(reverse("delete", args=[upload.pk]))
+        self.assertRedirects(response, reverse("dashboard"))
+        self.assertFalse(UploadedFile.objects.exists())
+        self.assertFalse(EncryptedObject.objects.exists())
+        self.assertFalse(Share.objects.exists())
+        activity = self.client.get(reverse("activity"))
+        for kind in Activity.Kind:
+            self.assertContains(activity, kind.label)
+            self.assertEqual(Activity.objects.filter(owner=self.owner, kind=kind).count(), 1)
+        self.assertNotContains(activity, token)
+        self.assertEqual(self.recipient.post(reverse("shared"), {"token": token}).status_code, 404)
+
+    def test_corrupt_and_missing_ciphertext(self):
+        upload = self.upload()
+        share, token = self.share(upload)
+        EncryptedObject.objects.filter(upload=upload).update(payload=b"x" * 40)
+        self.assertEqual(self.client.get(reverse("download", args=[upload.pk])).status_code, 404)
+        self.assertEqual(self.recipient.post(reverse("shared"), {"token": token}).status_code, 404)
+        EncryptedObject.objects.filter(upload=upload).delete()
+        self.assertEqual(self.client.get(reverse("download", args=[upload.pk])).status_code, 404)
+        self.assertFalse(Activity.objects.filter(kind__in=[
+            Activity.Kind.DOWNLOAD, Activity.Kind.SHARED_DOWNLOAD,
+        ]).exists())
+        self.assertTrue(Share.objects.filter(pk=share.pk).exists())
+
+    @override_settings(LOGIN_ATTEMPTS_PER_MINUTE=2, SHARE_ATTEMPTS_PER_MINUTE=1)
+    @patch("files.security.time.time", return_value=1_800_000_000)
+    def test_rate_limits_and_generic_login_failures(self, clock):
+        with self.assertLogs("files.security", level="WARNING") as logs:
+            for email in ("unknown@example.test", self.owner.email):
+                self.assertContains(self.recipient.post(reverse("login"), {
+                    "email": email, "password": "wrong synthetic password",
+                }), "Invalid email or password.", status_code=400)
+            response = self.recipient.post(reverse("login"), {"email": self.owner.email, "password": PASSWORD})
+            self.assertEqual(response.status_code, 429)
+            self.assertEqual(self.recipient.post(reverse("shared"), {"token": "invalid"}).status_code, 404)
+            self.assertEqual(self.recipient.post(reverse("shared"), {"token": "invalid"}).status_code, 429)
+        self.assertNotIn(self.owner.email, str(logs.output))
+        clock.return_value += 60
+        self.assertRedirects(self.recipient.post(reverse("login"), {
+            "email": self.owner.email, "password": PASSWORD,
+        }), reverse("dashboard"))
+
+    def test_legacy_conversion_retries_and_preserves_ownership(self):
+        upload = UploadedFile.objects.create(owner=self.owner, file="uploads/legacy.txt")
+        path = Path(self.storage.name, upload.file.name)
+        output = StringIO()
+        with self.assertRaises(CommandError):
+            call_command("convert_legacy_uploads", stdout=output, stderr=output)
+        upload.refresh_from_db()
+        self.assertEqual(upload.file.name, "uploads/legacy.txt")
+        path.parent.mkdir()
+        path.write_bytes(DATA)
+        call_command("convert_legacy_uploads", stdout=output)
+        call_command("convert_legacy_uploads", stdout=output)
+        upload.refresh_from_db()
+        self.assertEqual(upload.owner, self.owner)
+        self.assertEqual(upload.display_name, "legacy.txt")
+        self.assertEqual(path.read_bytes(), DATA)
+        self.assertEqual(EncryptedObject.objects.count(), 1)
+        self.assertEqual(
+            b"".join(self.client.get(reverse("download", args=[upload.pk])).streaming_content), DATA,
+        )
+
+    def test_operator_can_restore_legacy_login(self):
+        call_command("set_login_email", self.owner.username, "updated@example.test", stdout=StringIO())
+        self.assertRedirects(self.recipient.post(reverse("login"), {
+            "email": "updated@example.test", "password": PASSWORD,
+        }), reverse("dashboard"))
+        self.assertEqual(LoginEmail.objects.get(user=self.owner).email, "updated@example.test")
+        with self.assertRaises(CommandError):
+            call_command("set_login_email", self.other.username, "UPDATED@example.test", stdout=StringIO())
+
+
+class LegacyMigrationTests(TransactionTestCase):
+    def test_migration_keeps_original_users_and_files(self):
+        old = [("files", "0001_initial")]
+        new = [("files", "0003_legacy_login_emails")]
+        executor = MigrationExecutor(connection)
+        executor.migrate(old)
+        try:
+            old_apps = executor.loader.project_state(old).apps
+            users = old_apps.get_model("auth", "User").objects
+            unique = users.create(username="unique", email="Unique@Example.test")
+            users.create(username="no-mail")
+            users.create(username="duplicate-one", email="duplicate@example.test")
+            users.create(username="duplicate-two", email="DUPLICATE@example.test")
+            legacy = old_apps.get_model("files", "UploadedFile").objects.create(
+                owner_id=unique.pk, file="uploads/legacy.txt",
+            )
+            MigrationExecutor(connection).migrate(new)
+            self.assertEqual(LoginEmail.objects.get().user_id, unique.pk)
+            self.assertEqual(LoginEmail.objects.get().email, "unique@example.test")
+            self.assertEqual(get_user_model().objects.count(), 4)
+            upload = UploadedFile.objects.get(pk=legacy.pk)
+            self.assertEqual(upload.owner_id, unique.pk)
+            self.assertEqual(upload.file.name, "uploads/legacy.txt")
+            self.assertFalse(EncryptedObject.objects.exists())
+        finally:
+            MigrationExecutor(connection).migrate(new)

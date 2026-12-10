@@ -1,80 +1,228 @@
+import re
+import secrets
+import uuid
+from datetime import timedelta
+from io import BytesIO
+
+from cryptography.exceptions import InvalidTag
+from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth import authenticate, get_user_model, login
 from django.contrib.auth.decorators import login_required
-from django.contrib.auth.forms import UserCreationForm
-from django.contrib.auth import login
-from django.http import FileResponse, Http404
-from django.shortcuts import render, redirect, get_object_or_404
+from django.contrib.auth.hashers import make_password
+from django.db import DatabaseError, IntegrityError, transaction
+from django.http import FileResponse, Http404, HttpResponse
+from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from .forms import FileUploadForm
-from .models import UploadedFile
+from .forms import FileUploadForm, RegistrationForm, ShareForm, SignInForm
+from .models import Activity, EncryptedObject, LoginEmail, Share, UploadedFile
+from .security import TOKEN_LENGTH, decrypt, logger, record_request, save_encrypted, token_digest
 
 
+def throttled():
+    return HttpResponse("Too many requests. Try again shortly.", status=429, headers={"Retry-After": "60"})
+
+
+@require_http_methods(["GET", "POST"])
 def register(request):
-    if request.method == "POST":
-        form = UserCreationForm(request.POST)
-
-        if form.is_valid():
-            user = form.save()
+    if request.user.is_authenticated:
+        return redirect("dashboard")
+    form = RegistrationForm(request.POST if request.method == "POST" else None)
+    if form.is_valid():
+        try:
+            with transaction.atomic():
+                user = get_user_model().objects.create_user(
+                    username=f"ef-{uuid.uuid4().hex}", email=form.cleaned_data["email"],
+                    password=form.cleaned_data["password"],
+                )
+                LoginEmail.objects.create(email=user.email, user=user)
+        except IntegrityError:
+            if not LoginEmail.objects.filter(pk=form.cleaned_data["email"]).exists():
+                raise
+            form.add_error("email", "This email address is already registered.")
+        else:
             login(request, user)
             return redirect("dashboard")
-    else:
-        form = UserCreationForm()
+    return render(request, "files/register.html", {"form": form})
 
-    return render(
-        request,
-        "files/register.html",
-        {"form": form}
-    )
+
+@require_http_methods(["GET", "POST"])
+def sign_in(request):
+    if request.user.is_authenticated:
+        return redirect("dashboard")
+    form = SignInForm(request.POST if request.method == "POST" else None)
+    if request.method == "POST":
+        if not record_request(request, "login", settings.LOGIN_ATTEMPTS_PER_MINUTE):
+            logger.warning("Login rate limit reached")
+            return throttled()
+        if form.is_valid():
+            identity = LoginEmail.objects.select_related("user").filter(pk=form.cleaned_data["email"]).first()
+            password = form.cleaned_data["password"]
+            if identity:
+                user = authenticate(request, username=identity.user.username, password=password)
+                if user is not None:
+                    login(request, user)
+                    return redirect("dashboard")
+            else:
+                make_password(password)
+        logger.warning("Login denied")
+        # Never echo submitted credentials or disclose field-specific authentication errors.
+        return render(request, "files/login.html", {
+            "form": SignInForm(), "error": "Invalid email or password.",
+        }, status=400)
+    return render(request, "files/login.html", {"form": form})
+
+
+def owner_file(request, file_id):
+    upload = UploadedFile.objects.filter(pk=file_id, owner=request.user).first()
+    if upload is None:
+        logger.warning("Private file access denied")
+        raise Http404
+    return upload
+
+
+def log_activity(upload, kind):
+    Activity.objects.create(owner_id=upload.owner_id, filename=upload.display_name, kind=kind)
 
 
 @login_required
+@require_safe
 def dashboard(request):
-    uploaded_files = UploadedFile.objects.filter(
-        owner=request.user
-    ).order_by("-uploaded_at")
-
-    return render(
-        request,
-        "files/dashboard.html",
-        {"files": uploaded_files}
-    )
+    uploads = UploadedFile.objects.filter(owner=request.user).order_by("-uploaded_at", "-pk")
+    return render(request, "files/dashboard.html", {"files": uploads})
 
 
 @login_required
+@require_http_methods(["GET", "POST"])
 def upload_file(request):
     if request.method == "POST":
-        form = FileUploadForm(
-            request.POST,
-            request.FILES
-        )
-
+        form = FileUploadForm(request.POST, request.FILES)
+        if getattr(request, "upload_too_large", False):
+            form.add_error("file", "The file exceeds the upload limit.")
         if form.is_valid():
-            uploaded_file = form.save(commit=False)
-            uploaded_file.owner = request.user
-            uploaded_file.save()
-            return redirect("dashboard")
+            source = form.cleaned_data["file"]
+            try:
+                with transaction.atomic():
+                    upload = UploadedFile.objects.create(
+                        owner=request.user, original_name=source.name, size=source.size,
+                    )
+                    save_encrypted(upload, source.read())
+                    log_activity(upload, Activity.Kind.UPLOAD)
+            except DatabaseError:
+                logger.warning("Upload could not be stored")
+                form.add_error(None, "The upload could not be saved. Try again.")
+            else:
+                messages.success(request, "File encrypted and uploaded.")
+                return redirect("dashboard")
     else:
         form = FileUploadForm()
+    return render(request, "files/upload.html", {"form": form, "max_bytes": settings.MAX_UPLOAD_BYTES})
 
-    return render(
-        request,
-        "files/upload.html",
-        {"form": form}
+
+def attachment(upload, kind, request):
+    try:
+        plaintext = decrypt(upload.encrypted)
+    except (EncryptedObject.DoesNotExist, InvalidTag, ValueError):
+        logger.warning("Encrypted file unavailable")
+        raise Http404("File unavailable") from None
+    if request.method == "GET" or kind == Activity.Kind.SHARED_DOWNLOAD:
+        log_activity(upload, kind)
+    return FileResponse(
+        BytesIO(plaintext), as_attachment=True, filename=upload.display_name,
+        content_type="application/octet-stream",
     )
 
 
 @login_required
+@require_safe
 def download_file(request, file_id):
-    uploaded_file = get_object_or_404(
-        UploadedFile,
-        id=file_id,
-        owner=request.user
-    )
+    return attachment(owner_file(request, file_id), Activity.Kind.DOWNLOAD, request)
 
-    try:
-        return FileResponse(
-            uploaded_file.file.open("rb"),
-            as_attachment=True,
-            filename=uploaded_file.file.name.split("/")[-1]
-        )
-    except OSError:
-        raise Http404("File not found")
+
+@login_required
+@require_safe
+def delete_confirm(request, file_id):
+    return render(request, "files/delete.html", {"upload": owner_file(request, file_id)})
+
+
+@login_required
+@require_POST
+def delete_file(request, file_id):
+    with transaction.atomic():
+        upload = owner_file(request, file_id)
+        if upload.file:
+            messages.error(request, "Ask the operator to convert this legacy upload before deleting it.")
+        else:
+            log_activity(upload, Activity.Kind.DELETE)
+            upload.delete()
+            messages.success(request, "File deleted.")
+    return redirect("dashboard")
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def manage_shares(request, file_id):
+    upload = owner_file(request, file_id)
+    form = ShareForm(request.POST if request.method == "POST" else None)
+    link = None
+    if form.is_valid():
+        with transaction.atomic():
+            if upload.file or not EncryptedObject.objects.filter(upload=upload).exists():
+                form.add_error(None, "This file is unavailable for sharing.")
+            else:
+                token = secrets.token_urlsafe(32)
+                Share.objects.create(
+                    upload=upload, token_digest=token_digest(token),
+                    expires_at=timezone.now() + timedelta(minutes=form.cleaned_data["duration"]),
+                )
+                log_activity(upload, Activity.Kind.SHARE)
+                link = request.build_absolute_uri(reverse("shared")) + "#" + token
+    return render(request, "files/shares.html", {
+        "upload": upload, "form": form, "link": link,
+        "shares": upload.shares.order_by("-created_at", "-pk"),
+    })
+
+
+@login_required
+@require_POST
+def revoke_share(request, file_id, share_id):
+    with transaction.atomic():
+        upload = owner_file(request, file_id)
+        shares = upload.shares.filter(pk=share_id)
+        if not shares.exists():
+            logger.warning("Share management denied")
+            raise Http404
+        if shares.filter(revoked_at__isnull=True).update(revoked_at=timezone.now()):
+            log_activity(upload, Activity.Kind.REVOKE)
+    return redirect("shares", file_id=file_id)
+
+
+@require_http_methods(["GET", "POST"])
+def shared_download(request):
+    if request.method == "GET":
+        return render(request, "files/shared.html")
+    if not record_request(request, "share", settings.SHARE_ATTEMPTS_PER_MINUTE):
+        logger.warning("Share rate limit reached")
+        return throttled()
+    token = request.POST.get("token", "")
+    if re.fullmatch(r"[A-Za-z0-9_-]{%d}" % TOKEN_LENGTH, token):
+        share = Share.objects.select_related("upload").filter(
+            token_digest=token_digest(token), revoked_at__isnull=True, expires_at__gt=timezone.now(),
+        ).first()
+        if share:
+            try:
+                return attachment(share.upload, Activity.Kind.SHARED_DOWNLOAD, request)
+            except Http404:
+                pass
+    logger.warning("Shared download denied")
+    return render(request, "files/shared.html", {"denied": True}, status=404)
+
+
+@login_required
+@require_safe
+def activity(request):
+    events = Activity.objects.filter(owner=request.user).order_by("-timestamp", "-pk")[:100]
+    return render(request, "files/activity.html", {"events": events})

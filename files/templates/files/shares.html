@@ -1,0 +1,46 @@
+{% extends "files/base.html" %}
+
+{% block content %}
+<a href="{% url 'dashboard' %}">My files</a>
+<h1>Share {{ upload.display_name }}</h1>
+<section class="card">
+    {% if link %}
+    <label for="share-link">Copy this link now. It is shown only once.</label>
+    <input id="share-link" type="text" value="{{ link }}" readonly>
+    {% endif %}
+    <form method="post">
+        {% csrf_token %}
+        {{ form.as_p }}
+        <button type="submit">Create share link</button>
+    </form>
+</section>
+<section class="card table-scroll">
+    <h2>Share links</h2>
+    {% if shares %}
+    <table>
+        <thead><tr><th>Created</th><th>Expires</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody>
+        {% for share in shares %}
+        {% with status=share.status %}
+        <tr>
+            <td>{{ share.created_at|date:"M j, Y, H:i T" }}</td>
+            <td>{{ share.expires_at|date:"M j, Y, H:i T" }}</td>
+            <td>{{ status }}</td>
+            <td>
+                {% if status == "Active" %}
+                <form method="post" action="{% url 'revoke' upload.id share.id %}">
+                    {% csrf_token %}
+                    <button type="submit">Revoke</button>
+                </form>
+                {% endif %}
+            </td>
+        </tr>
+        {% endwith %}
+        {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p>No share links yet.</p>
+    {% endif %}
+</section>
+{% endblock %}

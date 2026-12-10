@@ -1,38 +1,19 @@
+from django.contrib.auth.views import LogoutView
 from django.urls import path
-from django.contrib.auth import views as auth_views
+
 from . import views
 
 urlpatterns = [
-    path(
-        "",
-        views.dashboard,
-        name="dashboard"
-    ),
-    path(
-        "register/",
-        views.register,
-        name="register"
-    ),
-    path(
-        "login/",
-        auth_views.LoginView.as_view(
-            template_name="files/login.html"
-        ),
-        name="login"
-    ),
-    path(
-        "logout/",
-        auth_views.LogoutView.as_view(),
-        name="logout"
-    ),
-    path(
-        "upload/",
-        views.upload_file,
-        name="upload"
-    ),
-    path(
-        "download/<int:file_id>/",
-        views.download_file,
-        name="download"
-    ),
+    path("", views.dashboard, name="dashboard"),
+    path("register/", views.register, name="register"),
+    path("login/", views.sign_in, name="login"),
+    path("logout/", LogoutView.as_view(), name="logout"),
+    path("upload/", views.upload_file, name="upload"),
+    path("download/<int:file_id>/", views.download_file, name="download"),
+    path("files/<int:file_id>/delete/confirm/", views.delete_confirm, name="delete_confirm"),
+    path("files/<int:file_id>/delete/", views.delete_file, name="delete"),
+    path("files/<int:file_id>/shares/", views.manage_shares, name="shares"),
+    path("files/<int:file_id>/shares/<int:share_id>/revoke/", views.revoke_share, name="revoke"),
+    path("shared/", views.shared_download, name="shared"),
+    path("activity/", views.activity, name="activity"),
 ]

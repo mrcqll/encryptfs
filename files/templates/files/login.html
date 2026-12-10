@@ -2,9 +2,9 @@
 {% extends "files/base.html" %}
 
 {% block content %}
-<div class="card" style="max-width:450px;margin:auto">
+<div class="card auth-card">
     <h1>Welcome to encryptfs</h1>
-    <p>Securely access your files.</p>
+    {% if error %}<p role="alert">{{ error }}</p>{% endif %}
 
     <form method="post">
         {% csrf_token %}

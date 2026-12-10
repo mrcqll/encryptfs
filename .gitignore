@@ -1,6 +1,12 @@
 .venv/
 __pycache__/
-*.pyc
+*.py[cod]
 .env
-db.sqlite3
+.env.*
+!.env.example
+*.sqlite3*
 uploads/
+media/
+staticfiles/
+*.pem
+*.key

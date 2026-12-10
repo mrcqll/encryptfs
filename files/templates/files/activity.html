@@ -1,0 +1,24 @@
+{% extends "files/base.html" %}
+
+{% block content %}
+<a href="{% url 'dashboard' %}">My files</a>
+<h1>Recent file activity</h1>
+<section class="card table-scroll">
+    {% if events %}
+    <table>
+        <thead><tr><th>File</th><th>Event</th><th>Time</th></tr></thead>
+        <tbody>
+            {% for event in events %}
+            <tr>
+                <td>{{ event.filename }}</td>
+                <td>{{ event.get_kind_display }}</td>
+                <td>{{ event.timestamp|date:"M j, Y, H:i:s T" }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p>No file activity yet.</p>
+    {% endif %}
+</section>
+{% endblock %}

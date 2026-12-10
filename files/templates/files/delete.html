@@ -1,0 +1,13 @@
+{% extends "files/base.html" %}
+
+{% block content %}
+<section class="card">
+    <h1>Delete {{ upload.display_name }}?</h1>
+    <p>Deleting this file also disables every link to it.</p>
+    <form method="post" action="{% url 'delete' upload.id %}">
+        {% csrf_token %}
+        <button type="submit">Delete file</button>
+        <a href="{% url 'dashboard' %}">Cancel</a>
+    </form>
+</section>
+{% endblock %}

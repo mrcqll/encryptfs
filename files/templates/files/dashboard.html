@@ -1,41 +1,35 @@
-
 {% extends "files/base.html" %}
 
 {% block content %}
-<div style="display:flex;justify-content:space-between;align-items:center">
-    <div>
-        <h1>My Files</h1>
-        <p>Manage your uploaded documents.</p>
-    </div>
-
-    <a href="{% url 'upload' %}" class="btn">
-        + Upload File
-    </a>
+<div class="toolbar">
+    <h1>My Files</h1>
+    <a href="{% url 'upload' %}" class="btn">Upload file</a>
 </div>
 
-<div class="card">
-    <h2>Stored Files</h2>
-
+<div class="card table-scroll">
     {% if files %}
     <table>
         <thead>
-            <tr>
-                <th>Filename</th>
-                <th>Uploaded</th>
-                <th>Action</th>
-            </tr>
+            <tr><th>Filename</th><th>Size</th><th>Uploaded</th><th>Actions</th></tr>
         </thead>
         <tbody>
             {% for file in files %}
-            <tr>
-                <td>{{ file.file.name }}</td>
-                <td>{{ file.uploaded_at|date:"M d, Y" }}</td>
-                <td>
-                    <a href="{% url 'download' file.id %}">
-                        Download
-                    </a>
-                </td>
-            </tr>
+                <tr>
+                    <td>{{ file.display_name }}</td>
+                    <td>{% if file.size == None %}Unknown{% else %}{{ file.size|filesizeformat }}{% endif %}</td>
+                    <td>{{ file.uploaded_at|date:"M j, Y, H:i T" }}</td>
+                    <td>
+                        {% if file.file %}
+                            Legacy upload awaiting conversion
+                        {% else %}
+                            <div class="actions">
+                                <a href="{% url 'download' file.id %}">Download</a>
+                                <a href="{% url 'shares' file.id %}">Share</a>
+                                <a href="{% url 'delete_confirm' file.id %}">Delete</a>
+                            </div>
+                        {% endif %}
+                    </td>
+                </tr>
             {% endfor %}
         </tbody>
     </table>
