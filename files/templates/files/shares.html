@@ -1,4 +1,5 @@
 {% extends "files/base.html" %}
+{% load static %}
 
 {% block title %}Share File · Encryptfs{% endblock %}
 
@@ -7,9 +8,14 @@
 <section class="card">
     {% if link %}
     <div class="share-result">
-    <label for="share-link">Copy this link now. It is shown only once.</label>
-    <input id="share-link" type="text" value="{{ link }}" readonly>
+        <label for="share-link">Copy this link now. It is shown only once.</label>
+        <div class="share-link-row">
+            <input id="share-link" type="text" value="{{ link }}" readonly>
+            <button id="copy-share-link" type="button" hidden>Copy link</button>
+        </div>
+        <p id="copy-share-feedback" class="copy-feedback" role="status"></p>
     </div>
+    <script src="{% static 'files/copy-share-link.js' %}" defer></script>
     {% endif %}
     <form method="post">
         {% csrf_token %}

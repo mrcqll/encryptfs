@@ -202,10 +202,16 @@ class MilestoneTests(TestCase):
 
     def test_expiration_validation(self):
         upload = self.upload()
-        for duration in [0, 10081, "invalid"]:
+        for duration in [0, 1441, "invalid"]:
             response = self.client.post(reverse("shares", args=[upload.pk]), {"duration": duration})
             self.assertIsNone(response.context["link"])
         self.assertFalse(Share.objects.exists())
+
+        now = timezone.now()
+        with patch("files.views.timezone.now", return_value=now):
+            response = self.client.post(reverse("shares", args=[upload.pk]), {"duration": 1440})
+        self.assertContains(response, "Copy link")
+        self.assertEqual(Share.objects.get().expires_at, now + timedelta(days=1))
 
     def test_owner_deletion_and_activity(self):
         upload = self.upload()
