@@ -16,10 +16,10 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from .forms import FileUploadForm, RegistrationForm, ShareForm, SignInForm
-from .models import Activity, EncryptedObject, LoginEmail, Share, UploadedFile
+from .forms import FileUploadForm, ProfilePictureForm, RegistrationForm, ShareForm, SignInForm
+from .models import Activity, EncryptedObject, LoginEmail, ProfilePicture, Share, UploadedFile
 from .security import (
-    TOKEN_LENGTH, decrypt, logger, record_request, save_encrypted, share_token, token_digest,
+    TOKEN_LENGTH, decrypt, logger, record_request, save_encrypted, seal, share_token, token_digest, unseal,
 )
 
 
@@ -291,3 +291,50 @@ def share_links(request):
     return render(request, "files/share_links.html", {
         "shares": shares.order_by("-created_at", "-pk"),
     })
+
+
+def picture_context(user_id):
+    return f"encryptfs:profile-picture:v1:{user_id}".encode("ascii")
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def account(request):
+    if request.method == "POST":
+        form = ProfilePictureForm(request.POST, request.FILES)
+        if getattr(request, "upload_too_large", False):
+            form.add_error("photo", "The photo exceeds the upload limit.")
+        if form.is_valid():
+            ProfilePicture.objects.update_or_create(
+                user=request.user,
+                defaults={"payload": seal(form.cleaned_data["photo"], picture_context(request.user.pk))},
+            )
+            messages.success(request, "Profile photo updated.")
+            return redirect("account")
+    else:
+        form = ProfilePictureForm()
+    return render(request, "files/account.html", {"form": form})
+
+
+@login_required
+@require_safe
+def profile_picture(request):
+    picture = ProfilePicture.objects.filter(user=request.user).first()
+    if picture is None:
+        raise Http404
+    try:
+        png = unseal(picture.payload, picture_context(request.user.pk))
+    except (InvalidTag, ValueError):
+        logger.warning("Profile photo unavailable")
+        raise Http404 from None
+    return HttpResponse(
+        png, content_type="image/png", headers={"Cross-Origin-Resource-Policy": "same-origin"},
+    )
+
+
+@login_required
+@require_POST
+def remove_profile_picture(request):
+    ProfilePicture.objects.filter(user=request.user).delete()
+    messages.success(request, "Profile photo removed.")
+    return redirect("account")

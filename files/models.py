@@ -11,6 +11,11 @@ class LoginEmail(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
 
 
+class ProfilePicture(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, primary_key=True, on_delete=models.CASCADE)
+    payload = models.BinaryField(editable=False)
+
+
 class UploadedFile(models.Model):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     file = models.FileField(upload_to="uploads/", blank=True)  # Legacy plaintext pointer

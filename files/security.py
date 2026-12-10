@@ -46,7 +46,7 @@ class ResponseHeaders:
     def __call__(self, request):
         response = self.get_response(request)
         response["Content-Security-Policy"] = (
-            "default-src 'none'; script-src 'self'; style-src 'self'; "
+            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
             "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
         )
         if not request.path.startswith(settings.STATIC_URL):
@@ -71,17 +71,20 @@ def associated_data(obj):
     return f"encryptfs:v1:{obj.id}:{obj.upload_id}".encode("ascii")
 
 
+def seal(plaintext, context):
+    nonce = secrets.token_bytes(12)
+    return nonce + AESGCM(settings.FILE_ENCRYPTION_KEY).encrypt(nonce, plaintext, context)
+
+
+def unseal(payload, context):
+    return AESGCM(settings.FILE_ENCRYPTION_KEY).decrypt(payload[:12], payload[12:], context)
+
+
 def save_encrypted(upload, plaintext):
     obj = EncryptedObject(upload=upload)
-    nonce = secrets.token_bytes(12)
-    obj.payload = nonce + AESGCM(settings.FILE_ENCRYPTION_KEY).encrypt(
-        nonce, plaintext, associated_data(obj)
-    )
+    obj.payload = seal(plaintext, associated_data(obj))
     obj.save(force_insert=True)
 
 
 def decrypt(obj):
-    nonce = obj.payload[:12]
-    return AESGCM(settings.FILE_ENCRYPTION_KEY).decrypt(
-        nonce, obj.payload[12:], associated_data(obj)
-    )
+    return unseal(obj.payload, associated_data(obj))

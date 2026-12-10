@@ -29,14 +29,18 @@
         </nav>
 
         <div class="account">
-            <div class="account-avatar" aria-hidden="true">{{ user.email|default:user.username|slice:":1"|upper }}</div>
-            <div class="account-details">
-                <span class="account-email" title="{{ user.email|default:user.username }}">{{ user.email|default:user.username }}</span>
-                <form method="post" action="{% url 'logout' %}">
-                    {% csrf_token %}
-                    <button type="submit" class="account-logout">Logout</button>
-                </form>
-            </div>
+            <a class="account-profile" href="{% url 'account' %}" aria-label="Account"
+               {% if request.resolver_match.url_name == 'account' %}aria-current="page"{% endif %}>
+                <span class="account-avatar" aria-hidden="true">{% include "files/avatar.html" %}</span>
+                <span class="account-details">
+                    <span>Account</span>
+                    <span class="account-email" title="{{ user.email|default:user.username }}">{{ user.email|default:user.username }}</span>
+                </span>
+            </a>
+            <form method="post" action="{% url 'logout' %}">
+                {% csrf_token %}
+                <button type="submit" class="account-logout">Logout</button>
+            </form>
         </div>
         {% endif %}
     </header>

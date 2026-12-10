@@ -1,7 +1,7 @@
 import hashlib
 import secrets
 from datetime import timedelta
-from io import StringIO
+from io import BytesIO, StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -16,8 +16,9 @@ from django.db.migrations.executor import MigrationExecutor
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from PIL import Image, PngImagePlugin
 
-from .models import Activity, EncryptedObject, LoginEmail, Share, UploadedFile
+from .models import Activity, EncryptedObject, LoginEmail, ProfilePicture, Share, UploadedFile
 from .security import decrypt
 
 PASSWORD = "Reviewer-synthetic-passphrase-902"
@@ -322,6 +323,66 @@ class MilestoneTests(TestCase):
         })
         self.assertRedirects(response, route, status_code=303, fetch_redirect_response=False)
         self.assertEqual(upload.shares.count(), 1)
+
+    def test_profile_picture_upload_replace_and_remove(self):
+        account = reverse("account")
+        photo = reverse("profile_picture")
+        self.assertContains(self.client.get(account), self.owner.email)
+        self.assertEqual(self.client.get(photo).status_code, 404)
+        for color in ("red", "blue"):
+            source = BytesIO()
+            metadata = PngImagePlugin.PngInfo()
+            metadata.add_text("Comment", "synthetic private metadata")
+            Image.new("RGB", (300, 180), color).save(source, format="PNG", pnginfo=metadata)
+            self.assertRedirects(self.client.post(account, {
+                "photo": SimpleUploadedFile("profile.png", source.getvalue(), content_type="image/png"),
+            }), account)
+            avatar = self.client.get(photo)
+            self.assertEqual(avatar["Content-Type"], "image/png")
+            self.assertEqual(avatar["Cross-Origin-Resource-Policy"], "same-origin")
+            self.assertIn("no-store", avatar["Cache-Control"])
+            with Image.open(BytesIO(avatar.content)) as processed:
+                self.assertEqual(processed.size, (256, 256))
+                self.assertEqual(processed.getpixel((0, 0)), Image.new("RGBA", (1, 1), color).getpixel((0, 0)))
+                self.assertNotIn("Comment", processed.info)
+            self.assertNotIn(avatar.content, ProfilePicture.objects.get(user=self.owner).payload)
+            self.assertContains(self.client.get(reverse("dashboard")), f'src="{photo}"')
+        self.assertEqual(ProfilePicture.objects.count(), 1)
+
+        self.recipient.force_login(self.other)
+        self.assertEqual(self.recipient.get(photo).status_code, 404)
+        self.recipient.post(reverse("remove_profile_picture"))
+        self.assertTrue(ProfilePicture.objects.filter(user=self.owner).exists())
+        self.assertRedirects(self.client.post(reverse("remove_profile_picture")), account)
+        self.assertEqual(self.client.get(photo).status_code, 404)
+
+    def test_profile_picture_validation_and_request_guards(self):
+        account = reverse("account")
+        photo = reverse("profile_picture")
+        remove = reverse("remove_profile_picture")
+        for route in (account, photo, remove):
+            with self.subTest(route=route):
+                self.assertEqual(self.recipient.get(route).status_code, 302)
+                self.assertEqual(self.recipient.post(route).status_code, 302)
+        self.assertEqual(self.client.get(remove).status_code, 405)
+        secure_client = Client(enforce_csrf_checks=True)
+        secure_client.force_login(self.owner)
+        self.assertEqual(secure_client.post(account).status_code, 403)
+        self.assertEqual(secure_client.post(remove).status_code, 403)
+        rejected = [
+            (b"not a raster image", "Upload a valid JPEG, PNG, or WebP image."),
+            (b"x" * (2 * 1024 * 1024 + 1), "Choose an image that is 2 MB or smaller."),
+        ]
+        wide = BytesIO()
+        Image.new("RGB", (4097, 1)).save(wide, format="PNG")
+        rejected.append((wide.getvalue(), "Choose an image up to 4,096 pixels per side."))
+        for data, error in rejected:
+            with self.subTest(error=error):
+                response = self.client.post(account, {
+                    "photo": SimpleUploadedFile("image.png", data, content_type="image/png"),
+                })
+                self.assertContains(response, error)
+        self.assertFalse(ProfilePicture.objects.exists())
 
     def test_clear_activity_requires_confirmation_and_affects_only_the_owner(self):
         upload = self.upload()

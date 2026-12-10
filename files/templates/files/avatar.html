@@ -1,0 +1,5 @@
+{% if has_profile_picture %}
+    <img src="{% url 'profile_picture' %}" alt="">
+{% else %}
+    {{ user.email|default:user.username|slice:":1"|upper }}
+{% endif %}
