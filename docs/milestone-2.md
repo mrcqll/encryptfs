@@ -37,7 +37,7 @@
 3. **2:00–3:15 — File storage.** Upload a synthetic file, point out its filename, size and date, then download it. Compare the bytes or show the encryption test. Avoid revealing secrets or private data.
 4. **3:15–4:30 — Sharing and revocation.** Create a short-lived link. Open the full link in a signed-out window and download. Revoke it and repeat the request to show the generic denial. Download again as the owner to show the original remains available.
 5. **4:30–5:30 — Ownership and activity.** Open the owner's private download URL in a second signed-in profile and show the denial. Show the owner activity page and the second account's empty activity.
-6. **5:30–7:00 — Evidence and reviewer access.** Show the CI result and README, including local Docker commands, reviewer account creation and any verified deployment URL. Hide any still-valid share tokens in the published recording.
+6. **5:30–7:00 — Evidence and reviewer access.** Show the CI result and README, including reviewer account creation and native Python commands. Show the PythonAnywhere guide and the verified deployment URL if available. Hide any still-valid share tokens in the published recording.
 
 ## Reflection outline for 2–3 pages
 
@@ -67,7 +67,7 @@ Use the notes as factual prompts and write the reflection in your own words.
 
 - [ ] Submit the repository link and identify the `milestone-2` branch.
 - [ ] Include the README and reviewer instructions.
-- [ ] Include the verified deployment URL if available, or the Docker instructions.
+- [ ] Include the verified deployment URL if available, or the local Python instructions.
 - [ ] Include the 5–8 minute demo recording.
 - [ ] Complete and attach the 2–3 page reflection and the course-required AI-use disclosure.
 - [ ] Confirm the separate project deadline in Canvas before submitting.

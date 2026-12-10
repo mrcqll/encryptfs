@@ -2,9 +2,13 @@
 
 Encryptfs is a Django application for private file storage and time-limited sharing. It encrypts file contents before storage and records owner-visible file activity. See the [project proposal](docs/README.md) for user and misuser stories and the [milestone notes](docs/milestone-2.md) for verification and submission materials.
 
-## Run locally with Docker
+## Deploy online with PythonAnywhere
 
-With Docker and Compose running, clone or open this repository on `milestone-2`. Run these commands in a POSIX shell (macOS, Linux, or WSL) with Python 3 available. Create `.env` once per installation. Keep both secrets stable across restarts.
+Follow the [PythonAnywhere deployment guide](docs/pythonanywhere.md) to publish the `milestone-2` branch over HTTPS using the platform's Python 3.12 virtual environment and managed WSGI server.
+
+## Run locally with Python
+
+Use Python 3.11 or 3.12 and a POSIX shell (macOS, Linux, or WSL). Create `.env` once per installation and keep both secrets stable across restarts.
 
 ```sh
 git clone --branch milestone-2 https://github.com/mrcqll/encryptfs.git
@@ -23,18 +27,6 @@ text = text.replace("FILE_ENCRYPTION_KEY=replace-me",
                     "FILE_ENCRYPTION_KEY=" + base64.b64encode(secrets.token_bytes(32)).decode())
 path.write_text(text)
 PY
-docker compose up --build
-```
-
-Open http://127.0.0.1:9000/register/ and register a synthetic reviewer account such as `reviewer@example.test` with your own generated password. Register a second account in a separate browser profile for isolation checks. Create a test file with `printf 'Synthetic reviewer file\n' > /tmp/encryptfs-demo.txt`. No shared credentials or seed data are required. Open the full share link in a signed-out browser window with JavaScript enabled and click **Download shared file**.
-
-If port 9000 is in use, run `ENCRYPTFS_PORT=19002 docker compose up --build` and use port 19002 in the browser. Compose applies migrations and collects static assets before starting Gunicorn. The named `app_data` volume stores `/data/db.sqlite3`, including encrypted file objects, share digests, and activity. `docker compose down` keeps this volume.
-
-## Run locally with Python
-
-After preparing `.env` using the commands above, use Python 3.11 or 3.12.
-
-```sh
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements.txt
@@ -48,6 +40,12 @@ python manage.py check
 python manage.py makemigrations --check --dry-run
 python manage.py test
 ```
+
+Open http://127.0.0.1:9000/register/ and create a synthetic reviewer account such as `reviewer@example.test`. Use a separate browser profile for the second account. Create a sample with `printf 'Synthetic reviewer file\n' > /tmp/encryptfs-demo.txt`. Open the full share link in a signed-out window with JavaScript enabled.
+
+## Optional local Compose fallback
+
+With Docker and Compose available, prepare `.env` as above and run `docker compose up --build`. You can use `ENCRYPTFS_PORT=19002 docker compose up --build` to choose a different port. The named `app_data` volume stores the SQLite database and encrypted objects. `docker compose down` keeps the volume.
 
 ## Configuration and hosting
 
