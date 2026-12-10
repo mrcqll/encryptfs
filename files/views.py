@@ -295,8 +295,50 @@ def share_links(request):
     })
 
 
-def picture_context(user_id):
-    return f"encryptfs:profile-picture:v1:{user_id}".encode("ascii")
+def picture_context(user_id, source=False):
+    label = "profile-picture-source" if source else "profile-picture"
+    return f"encryptfs:{label}:v1:{user_id}".encode("ascii")
+
+
+def picture_source(picture):
+    if picture.source_payload:
+        return unseal(picture.source_payload, picture_context(picture.user_id, source=True))
+    return unseal(picture.payload, picture_context(picture.user_id))
+
+
+def save_profile_picture(request, form):
+    user_id = request.user.pk
+    source = form.cleaned_data["photo"]
+    if source is not None:
+        ProfilePicture.objects.update_or_create(
+            user=request.user,
+            defaults={
+                "payload": seal(form.cropped_photo(source), picture_context(user_id)),
+                "source_payload": seal(source, picture_context(user_id, source=True)),
+                "source_revision": uuid.uuid4(),
+                "crop_settings": form.crop_settings(),
+            },
+        )
+        return True
+
+    pictures = ProfilePicture.objects.filter(user_id=user_id, source_revision=form.cleaned_data["saved_source"])
+    picture = pictures.first()
+    if picture is not None:
+        try:
+            source = picture_source(picture)
+            payload = seal(form.cropped_photo(source), picture_context(user_id))
+        except (InvalidTag, OSError, ValueError):
+            logger.warning("Profile photo source unavailable")
+        else:
+            if pictures.update(
+                payload=payload,
+                source_payload=picture.source_payload or seal(source, picture_context(user_id, source=True)),
+                crop_settings=form.crop_settings(),
+            ):
+                return True
+
+    form.add_error(None, "The saved photo could not be cropped. Reload the page or choose a new photo.")
+    return False
 
 
 @login_required
@@ -306,26 +348,27 @@ def account(request):
         form = ProfilePictureForm(request.POST, request.FILES)
         if getattr(request, "upload_too_large", False):
             form.add_error("photo", "The photo exceeds the upload limit.")
-        if form.is_valid():
-            ProfilePicture.objects.update_or_create(
-                user=request.user,
-                defaults={"payload": seal(form.cleaned_data["photo"], picture_context(request.user.pk))},
-            )
+        if form.is_valid() and save_profile_picture(request, form):
             messages.success(request, "Profile photo updated.")
             return redirect("account")
     else:
         form = ProfilePictureForm()
-    return render(request, "files/account.html", {"form": form})
+
+    saved_photo = ProfilePicture.objects.filter(user=request.user).values("source_revision", "crop_settings").first()
+    return render(request, "files/account.html", {"form": form, "saved_photo": saved_photo})
 
 
 @login_required
 @require_safe
-def profile_picture(request):
-    picture = ProfilePicture.objects.filter(user=request.user).first()
+def profile_picture(request, source=False):
+    pictures = ProfilePicture.objects.filter(user=request.user)
+    if not source:
+        pictures = pictures.only("payload")
+    picture = pictures.first()
     if picture is None:
         raise Http404
     try:
-        png = unseal(picture.payload, picture_context(request.user.pk))
+        png = picture_source(picture) if source else unseal(picture.payload, picture_context(request.user.pk))
     except (InvalidTag, ValueError):
         logger.warning("Profile photo unavailable")
         raise Http404 from None

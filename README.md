@@ -49,7 +49,7 @@ With Docker and Compose available, prepare `.env` as above and run `docker compo
 
 ## Account controls
 
-The Account page lets users crop a profile photo and delete their account after confirming their password. Account deletion removes the live account, files, encrypted objects, share links, profile photo, and activity from the application database. The operator must convert any remaining Milestone 1 uploads before account deletion and manage the retention of external backups.
+The Account page lets users crop and recrop a profile photo and delete their account after confirming their password. Account deletion removes the live account, files, encrypted objects, share links, profile photo, and activity from the application database. Profile photos created before recropping was added can be recropped within their saved square. Upload the original to recover areas outside that square. The operator must convert any remaining Milestone 1 uploads before account deletion and manage the retention of external backups.
 
 ## Configuration and hosting
 

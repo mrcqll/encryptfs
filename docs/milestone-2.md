@@ -18,7 +18,7 @@
 
 ### Release verification
 
-- The Milestone 1 baseline passed Django checks and ran zero tests. The milestone passes Django checks, the migration drift check and 30 tests. Fresh Python and Compose setups applied migrations and collected both static assets.
+- The Milestone 1 baseline passed Django checks and ran zero tests. The milestone passes Django checks, the migration drift check and 32 tests. Fresh Python and Compose setups applied migrations and collected both static assets.
 - A headless Chrome walkthrough against Compose and against a separate local HTTPS instance exercised registration, sign-in, private upload, exact byte and filename recovery, signed-out sharing, revocation, second-account denial, activity and deletion. Browser request URLs contained no share token.
 - The HTTPS configuration enables host-level HSTS. Django's deploy check reports the optional subdomain coverage and preload settings, which depend on the final hosting domain.
 

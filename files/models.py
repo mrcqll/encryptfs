@@ -14,6 +14,9 @@ class LoginEmail(models.Model):
 class ProfilePicture(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, primary_key=True, on_delete=models.CASCADE)
     payload = models.BinaryField(editable=False)
+    source_payload = models.BinaryField(default=b"", editable=False)
+    source_revision = models.UUIDField(default=uuid.uuid4, editable=False)
+    crop_settings = models.JSONField(default=dict, editable=False)
 
 
 class UploadedFile(models.Model):

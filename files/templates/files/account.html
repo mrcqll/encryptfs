@@ -25,14 +25,22 @@
     <form method="post" enctype="multipart/form-data">
         {% csrf_token %}
         {{ form.non_field_errors }}
+        {{ form.saved_source }}
         <div class="photo-field">{{ form.photo.as_field_group }}</div>
+        {% if saved_photo %}
+        <button class="recrop-button" id="recrop-photo" type="button" hidden
+                data-source="{% url 'profile_picture_source' %}" data-revision="{{ saved_photo.source_revision }}"
+                data-x="{{ saved_photo.crop_settings.crop_x }}" data-y="{{ saved_photo.crop_settings.crop_y }}"
+                data-zoom="{{ saved_photo.crop_settings.crop_zoom }}">Recrop photo</button>
+        {% endif %}
         {{ form.crop_x.errors }}
         {{ form.crop_y.errors }}
         {{ form.crop_zoom.errors }}
         <fieldset id="photo-crop" class="photo-crop" hidden>
             <legend>Crop photo</legend>
+            <p class="crop-instructions">Drag the crop box to move it. Drag its bottom-right corner or use the controls to resize it.</p>
             <div class="crop-layout">
-                <canvas id="crop-preview" width="256" height="256" role="img" aria-label="Profile photo crop preview"></canvas>
+                <canvas id="crop-preview" role="img" aria-label="Photo with a square crop box"></canvas>
                 <div class="crop-controls">
                     <div>{{ form.crop_zoom.label_tag }}{{ form.crop_zoom }}</div>
                     <div>{{ form.crop_x.label_tag }}{{ form.crop_x }}</div>

@@ -378,6 +378,64 @@ class MilestoneTests(TestCase):
         self.assertTrue(response.context["form"].has_error("crop_x"))
         self.assertEqual(self.client.get(reverse("profile_picture")).content, saved)
 
+    def test_recrop_uses_the_saved_source_and_rejects_stale_selection(self):
+        account = reverse("account")
+        avatar = reverse("profile_picture")
+        source_url = reverse("profile_picture_source")
+        original = Image.new("RGB", (400, 200), "red")
+        original.paste("blue", (200, 0, 400, 200))
+        source = BytesIO()
+        original.save(source, format="PNG")
+
+        def upload():
+            return self.client.post(account, {
+                "photo": SimpleUploadedFile("crop.png", source.getvalue(), content_type="image/png"),
+                "crop_x": 100, "crop_y": 50, "crop_zoom": 200,
+            })
+
+        self.assertRedirects(upload(), account)
+        picture = ProfilePicture.objects.get(user=self.owner)
+        initial_source = self.client.get(source_url)
+        with Image.open(BytesIO(initial_source.content)) as full_photo:
+            self.assertEqual(full_photo.size, (400, 200))
+        self.assertNotIn(initial_source.content, picture.source_payload)
+        self.assertIn("no-store", initial_source["Cache-Control"])
+        self.assertEqual(self.recipient.get(source_url).status_code, 302)
+        self.recipient.force_login(self.other)
+        self.assertEqual(self.recipient.get(source_url).status_code, 404)
+
+        recrop = {"saved_source": str(picture.source_revision), "crop_x": 0, "crop_y": 50, "crop_zoom": 200}
+        self.assertRedirects(self.client.post(account, recrop), account)
+        with Image.open(BytesIO(self.client.get(avatar).content)) as cropped:
+            self.assertEqual(cropped.getpixel((0, 0)), (255, 0, 0, 255))
+        picture.refresh_from_db()
+        self.assertEqual(picture.crop_settings["crop_x"], 0)
+        self.assertEqual(self.client.get(source_url).content, initial_source.content)
+
+        self.assertRedirects(upload(), account)
+        response = self.client.post(account, recrop)
+        self.assertContains(response, "The saved photo could not be cropped.")
+        with Image.open(BytesIO(self.client.get(avatar).content)) as cropped:
+            self.assertEqual(cropped.getpixel((0, 0)), (0, 0, 255, 255))
+
+    def test_existing_profile_picture_can_be_recropped_from_its_saved_avatar(self):
+        account = reverse("account")
+        source = BytesIO()
+        Image.new("RGB", (256, 256), "red").save(source, format="PNG")
+        self.assertRedirects(self.client.post(account, {
+            "photo": SimpleUploadedFile("legacy.png", source.getvalue(), content_type="image/png"),
+        }), account)
+        picture = ProfilePicture.objects.get(user=self.owner)
+        ProfilePicture.objects.filter(pk=picture.pk).update(source_payload=b"")
+        original_avatar = self.client.get(reverse("profile_picture")).content
+        self.assertEqual(self.client.get(reverse("profile_picture_source")).content, original_avatar)
+        self.assertRedirects(self.client.post(account, {
+            "saved_source": str(picture.source_revision), "crop_zoom": 150,
+        }), account)
+        picture.refresh_from_db()
+        self.assertTrue(picture.source_payload)
+        self.assertEqual(self.client.get(reverse("profile_picture_source")).content, original_avatar)
+
     def test_profile_picture_validation_and_request_guards(self):
         account = reverse("account")
         photo = reverse("profile_picture")
