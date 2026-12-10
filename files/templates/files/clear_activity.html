@@ -1,0 +1,14 @@
+{% extends "files/base.html" %}
+{% block title %}Clear Activity · Encryptfs{% endblock %}
+
+{% block content %}
+<section class="card compact-card">
+    <h1>Clear activity?</h1>
+    <p>This permanently deletes every entry in your activity history.</p>
+    <form method="post">
+        {% csrf_token %}
+        <button type="submit" class="button-danger">Clear activity</button>
+        <a href="{% url 'activity' %}">Cancel</a>
+    </form>
+</section>
+{% endblock %}

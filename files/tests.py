@@ -98,6 +98,7 @@ class MilestoneTests(TestCase):
     def test_private_routes_require_authentication(self):
         for name, args, method in [
             ("dashboard", [], "get"), ("activity", [], "get"), ("upload", [], "post"),
+            ("share_links", [], "get"), ("clear_activity", [], "get"), ("clear_activity", [], "post"),
             ("download", [1], "get"), ("delete_confirm", [1], "get"), ("delete", [1], "post"),
             ("shares", [1], "get"), ("shares", [1], "post"), ("revoke", [1, 1], "post"),
         ]:
@@ -321,6 +322,37 @@ class MilestoneTests(TestCase):
         })
         self.assertRedirects(response, route, status_code=303, fetch_redirect_response=False)
         self.assertEqual(upload.shares.count(), 1)
+
+    def test_clear_activity_requires_confirmation_and_affects_only_the_owner(self):
+        upload = self.upload()
+        share, _ = self.share(upload)
+        Activity.objects.create(owner=self.other, filename="other.txt", kind=Activity.Kind.UPLOAD)
+        route = reverse("clear_activity")
+        self.assertContains(self.client.get(route), "Clear activity?")
+        self.assertEqual(Activity.objects.filter(owner=self.owner).count(), 2)
+        secured = Client(enforce_csrf_checks=True)
+        secured.force_login(self.owner)
+        self.assertEqual(secured.post(route).status_code, 403)
+        self.assertRedirects(self.client.post(route), reverse("activity"))
+        self.assertFalse(Activity.objects.filter(owner=self.owner).exists())
+        self.assertTrue(Activity.objects.filter(owner=self.other).exists())
+        self.assertTrue(UploadedFile.objects.filter(pk=upload.pk).exists())
+        self.assertTrue(Share.objects.filter(pk=share.pk, revoked_at__isnull=True).exists())
+
+    def test_share_links_sidebar_lists_only_the_owners_shares(self):
+        upload = self.upload()
+        _, token = self.share(upload, one_time=True)
+        route = reverse("share_links")
+        response = self.client.get(route)
+        self.assertContains(response, FILENAME)
+        self.assertContains(response, "One-time")
+        self.assertContains(response, reverse("shares", args=[upload.pk]))
+        self.assertNotContains(response, token)
+
+        self.recipient.force_login(self.other)
+        response = self.recipient.get(route)
+        self.assertContains(response, "No share links yet.")
+        self.assertNotContains(response, FILENAME)
 
     def test_owner_deletion_and_activity(self):
         upload = self.upload()

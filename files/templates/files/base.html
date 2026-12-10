@@ -19,6 +19,9 @@
             <a href="{% url 'dashboard' %}" {% if page == 'dashboard' %}aria-current="page"{% endif %}>
                 <span class="icon icon-folder" aria-hidden="true"></span>My files
             </a>
+            <a href="{% url 'share_links' %}" {% if page == 'share_links' %}aria-current="page"{% endif %}>
+                <span class="icon icon-link" aria-hidden="true"></span>Share links
+            </a>
             <a href="{% url 'activity' %}" {% if page == 'activity' %}aria-current="page"{% endif %}>
                 <span class="icon icon-activity" aria-hidden="true"></span>Activity
             </a>

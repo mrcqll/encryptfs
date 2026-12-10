@@ -15,5 +15,7 @@ urlpatterns = [
     path("files/<int:file_id>/shares/", views.manage_shares, name="shares"),
     path("files/<int:file_id>/shares/<int:share_id>/revoke/", views.revoke_share, name="revoke"),
     path("shared/", views.shared_download, name="shared"),
+    path("shares/", views.share_links, name="share_links"),
     path("activity/", views.activity, name="activity"),
+    path("activity/clear/", views.clear_activity, name="clear_activity"),
 ]

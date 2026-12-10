@@ -272,3 +272,22 @@ def shared_download(request):
 def activity(request):
     events = Activity.objects.filter(owner=request.user).order_by("-timestamp", "-pk")[:100]
     return render(request, "files/activity.html", {"events": events})
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def clear_activity(request):
+    if request.method == "POST":
+        Activity.objects.filter(owner=request.user).delete()
+        messages.success(request, "Your activity history was cleared.")
+        return redirect("activity")
+    return render(request, "files/clear_activity.html")
+
+
+@login_required
+@require_safe
+def share_links(request):
+    shares = Share.objects.filter(upload__owner=request.user).select_related("upload")
+    return render(request, "files/share_links.html", {
+        "shares": shares.order_by("-created_at", "-pk"),
+    })

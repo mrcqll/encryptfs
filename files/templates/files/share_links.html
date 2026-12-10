@@ -1,0 +1,43 @@
+{% extends "files/base.html" %}
+{% block title %}Share Links · Encryptfs{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+    <h1>Share links</h1>
+    <p>Check link status and manage sharing across your files.</p>
+</header>
+
+<section class="card table-scroll">
+    {% if shares %}
+    <table class="file-list share-overview" role="table" aria-label="Your file share links">
+        <thead role="rowgroup">
+            <tr role="row">
+                <th scope="col" role="columnheader">File</th>
+                <th scope="col" role="columnheader">Expires</th>
+                <th scope="col" role="columnheader">Use</th>
+                <th scope="col" role="columnheader">Status</th>
+                <th scope="col" role="columnheader">Action</th>
+            </tr>
+        </thead>
+        <tbody role="rowgroup">
+            {% for share in shares %}
+            {% with status=share.status %}
+            <tr role="row">
+                <td class="file-name" role="cell">{{ share.upload.display_name }}</td>
+                <td class="file-date" role="cell"><time datetime="{{ share.expires_at|date:'c' }}">{{ share.expires_at|date:"M j, Y, H:i T" }}</time></td>
+                <td class="file-size" role="cell">{% if share.one_time %}One-time{% else %}Reusable{% endif %}</td>
+                <td role="cell"><span class="status-tag status-{{ status|lower }}">{{ status }}</span></td>
+                <td class="file-actions" role="cell"><a class="action-link" href="{% url 'shares' share.upload_id %}" aria-label="Manage links for {{ share.upload.display_name }}">Manage</a></td>
+            </tr>
+            {% endwith %}
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state">
+        <h2>No share links yet.</h2>
+        <p><a href="{% url 'dashboard' %}">Open My files</a> and select Share next to a file.</p>
+    </div>
+    {% endif %}
+</section>
+{% endblock %}

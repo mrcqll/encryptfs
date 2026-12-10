@@ -3,7 +3,15 @@
 {% block title %}Activity · Encryptfs{% endblock %}
 
 {% block content %}
-<div class="page-heading"><h1>Recent file activity</h1><p>Uploads, downloads, and sharing events for your files.</p></div>
+<header class="page-heading page-heading-actions">
+    <div>
+        <h1>Recent file activity</h1>
+        <p>Uploads, downloads, and sharing events for your files.</p>
+    </div>
+    {% if events %}
+    <a class="btn button-danger" href="{% url 'clear_activity' %}">Clear activity</a>
+    {% endif %}
+</header>
 <section class="card table-scroll">
     {% if events %}
     <table>
