@@ -207,3 +207,7 @@ As an **attacker with access to application source code or stored files**, I wan
 ### 4.3 Component Diagram
 ![Component Diagram](images/C4Diagrams-Component%20Diagram.drawio.png)
 
+
+## 5. Milestone 2
+
+See the [implementation and reviewer notes](milestone-2.md) for tests, the demo outline, reflection prompts, and the submission checklist.

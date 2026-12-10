@@ -1,0 +1,21 @@
+services:
+  web:
+    build: .
+    env_file: .env
+    environment:
+      LOCAL_HTTP: "1"
+      DATABASE_PATH: /data/db.sqlite3
+      STATIC_ROOT: /app/staticfiles
+    ports:
+      - "127.0.0.1:${ENCRYPTFS_PORT:-9000}:8000"
+    volumes:
+      - app_data:/data
+    command:
+      - sh
+      - -ec
+      - |
+        python manage.py migrate --noinput
+        python manage.py collectstatic --noinput
+        exec gunicorn --bind 0.0.0.0:8000 --workers 1 config.wsgi:application
+volumes:
+  app_data:
