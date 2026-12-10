@@ -1,35 +1,45 @@
 {% load static %}
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>encryptfs | Secure File Sharing</title>
+    <title>{% block title %}Encryptfs{% endblock %}</title>
     <link rel="stylesheet" href="{% static 'files/app.css' %}">
 </head>
-<body>
+<body class="{% if user.is_authenticated %}workspace{% else %}public-page{% endif %}">
     <header class="site-header">
-        <nav aria-label="Main navigation">
-            <a href="{% url 'dashboard' %}" class="brand">
-                <span class="brand-mark" aria-hidden="true">◆</span>encryptfs
-            </a>
+        <a href="{% url 'dashboard' %}" class="brand">
+            <span class="brand-mark" aria-hidden="true"><i></i></span>encryptfs
+        </a>
 
-            {% if user.is_authenticated %}
-            <div class="nav-actions">
-                <a href="{% url 'activity' %}">Activity</a>
+        {% if user.is_authenticated %}
+        <nav class="workspace-nav" aria-label="Workspace">
+            {% with page=request.resolver_match.url_name %}
+            <a href="{% url 'dashboard' %}" {% if page == 'dashboard' %}aria-current="page"{% endif %}>
+                <span class="icon icon-folder" aria-hidden="true"></span>My files
+            </a>
+            <a href="{% url 'activity' %}" {% if page == 'activity' %}aria-current="page"{% endif %}>
+                <span class="icon icon-activity" aria-hidden="true"></span>Activity
+            </a>
+            {% endwith %}
+        </nav>
+
+        <div class="account">
+            <div class="account-avatar" aria-hidden="true">{{ user.email|default:user.username|slice:":1"|upper }}</div>
+            <div class="account-details">
                 <span class="account-email" title="{{ user.email|default:user.username }}">{{ user.email|default:user.username }}</span>
                 <form method="post" action="{% url 'logout' %}">
                     {% csrf_token %}
-                    <button type="submit" class="button-subtle">Logout</button>
+                    <button type="submit" class="account-logout">Logout</button>
                 </form>
             </div>
-            {% endif %}
-        </nav>
+        </div>
+        {% endif %}
     </header>
 
-    <main>
-        {% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
+    <main id="main-content">
+        {% for message in messages %}<p class="notice" role="status">{{ message }}</p>{% endfor %}
         {% block content %}{% endblock %}
     </main>
 </body>

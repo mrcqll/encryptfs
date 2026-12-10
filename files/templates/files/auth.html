@@ -1,0 +1,13 @@
+{% extends "files/base.html" %}
+
+{% block content %}
+<div class="auth-layout">
+    <div class="auth-intro">
+        <div class="vault-art" aria-hidden="true"><span></span><span></span><span></span></div>
+        <p>Private file storage.<br>Time-limited sharing.</p>
+    </div>
+    <section class="card auth-card">
+        {% block auth_content %}{% endblock %}
+    </section>
+</div>
+{% endblock %}

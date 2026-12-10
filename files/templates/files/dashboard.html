@@ -1,12 +1,21 @@
 {% extends "files/base.html" %}
+{% block title %}My Files · Encryptfs{% endblock %}
 
 {% block content %}
-<div class="toolbar">
-    <h1>My Files</h1>
-    <a href="{% url 'upload' %}" class="btn">Upload file</a>
-</div>
+<section class="workspace-hero" aria-labelledby="files-title">
+    <div class="hero-content">
+        <h1 id="files-title">My Files</h1>
+        <p>Store files privately and share them with links you control.</p>
+        <a href="{% url 'upload' %}" class="btn"><span class="icon icon-upload" aria-hidden="true"></span>Upload file</a>
+    </div>
+    <div class="vault-art" aria-hidden="true"><span></span><span></span><span></span></div>
+</section>
 
-<div class="card file-panel">
+<section class="card file-panel" aria-labelledby="file-list-title">
+    <header class="panel-heading">
+        <h2 id="file-list-title">Stored files</h2>
+        <span class="file-count">{{ files|length }} file{{ files|length|pluralize }}</span>
+    </header>
     {% if files %}
     <table class="file-list" role="table" aria-label="Uploaded files">
         <thead role="rowgroup">
@@ -19,30 +28,35 @@
         </thead>
         <tbody role="rowgroup">
             {% for file in files %}
-                <tr role="row">
-                    <td class="file-name" role="cell">{{ file.display_name }}</td>
-                    <td class="file-size" role="cell">{% if file.size == None %}Unknown{% else %}{{ file.size|filesizeformat }}{% endif %}</td>
-                    <td class="file-date" role="cell">{{ file.uploaded_at|date:"M j, Y, H:i T" }}</td>
-                    <td class="file-actions" role="cell">
-                        {% if file.file %}
-                            Legacy upload awaiting conversion
-                        {% else %}
-                            <div class="actions">
-                                <a href="{% url 'download' file.id %}">Download</a>
-                                <a href="{% url 'shares' file.id %}">Share</a>
-                                <a class="delete-link" href="{% url 'delete_confirm' file.id %}">Delete</a>
-                            </div>
-                        {% endif %}
-                    </td>
-                </tr>
+            <tr role="row">
+                <td class="file-name" role="cell">
+                    <span class="file-name-content"><span class="file-icon" aria-hidden="true"></span>{{ file.display_name }}</span>
+                </td>
+                <td class="file-size" role="cell">{% if file.size == None %}Unknown{% else %}{{ file.size|filesizeformat }}{% endif %}</td>
+                <td class="file-date" role="cell">
+                    <time datetime="{{ file.uploaded_at|date:'c' }}">{{ file.uploaded_at|date:"M j, Y" }}<span>{{ file.uploaded_at|date:"H:i T" }}</span></time>
+                </td>
+                <td class="file-actions" role="cell">
+                    {% if file.file %}
+                        <span class="legacy-label">Awaiting conversion</span>
+                    {% else %}
+                        <div class="actions">
+                            <a class="action-link" href="{% url 'download' file.id %}">Download</a>
+                            <a class="action-link" href="{% url 'shares' file.id %}">Share</a>
+                            <a class="action-link delete-link" href="{% url 'delete_confirm' file.id %}">Delete</a>
+                        </div>
+                    {% endif %}
+                </td>
+            </tr>
             {% endfor %}
         </tbody>
     </table>
     {% else %}
     <div class="empty-state">
-        <p>No files uploaded yet.</p>
-        <a href="{% url 'upload' %}">Upload your first file</a>
+        <span class="empty-icon file-icon" aria-hidden="true"></span>
+        <h3>No files uploaded yet.</h3>
+        <p>Your encrypted files will appear here.</p>
     </div>
     {% endif %}
-</div>
+</section>
 {% endblock %}

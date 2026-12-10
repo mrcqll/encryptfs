@@ -1,20 +1,12 @@
+{% extends "files/auth.html" %}
+{% block title %}Create Account · Encryptfs{% endblock %}
 
-{% extends "files/base.html" %}
-
-{% block content %}
-<div class="card auth-card">
-    <h1>Create Account</h1>
-    <p>Start managing your files with encryptfs.</p>
-
-    <form method="post">
-        {% csrf_token %}
-        {{ form.as_p }}
-        <button type="submit">Register</button>
-    </form>
-
-    <p>
-        Already registered?
-        <a href="{% url 'login' %}">Sign In</a>
-    </p>
-</div>
+{% block auth_content %}
+<h1>Create account</h1>
+<form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">Register</button>
+</form>
+<p>Already registered? <a href="{% url 'login' %}">Sign In</a></p>
 {% endblock %}

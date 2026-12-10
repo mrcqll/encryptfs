@@ -1,8 +1,9 @@
 {% extends "files/base.html" %}
 
+{% block title %}Activity · Encryptfs{% endblock %}
+
 {% block content %}
-<a href="{% url 'dashboard' %}">My files</a>
-<h1>Recent file activity</h1>
+<div class="page-heading"><h1>Recent file activity</h1><p>Uploads, downloads, and sharing events for your files.</p></div>
 <section class="card table-scroll">
     {% if events %}
     <table>

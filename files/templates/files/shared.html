@@ -1,8 +1,10 @@
 {% extends "files/base.html" %}
 {% load static %}
 
+{% block title %}Shared File · Encryptfs{% endblock %}
+
 {% block content %}
-<section class="card">
+<section class="card compact-card">
     <h1>Shared file</h1>
     {% if denied %}
     <p role="alert">This share link is unavailable.</p>
