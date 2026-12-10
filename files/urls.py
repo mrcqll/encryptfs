@@ -19,6 +19,7 @@ urlpatterns = [
     path("activity/", views.activity, name="activity"),
     path("activity/clear/", views.clear_activity, name="clear_activity"),
     path("account/", views.account, name="account"),
+    path("account/delete/", views.delete_account, name="delete_account"),
     path("account/photo/", views.profile_picture, name="profile_picture"),
     path("account/photo/remove/", views.remove_profile_picture, name="remove_profile_picture"),
 ]

@@ -80,8 +80,35 @@ class ProfilePictureForm(forms.Form):
         widget=forms.ClearableFileInput(attrs={"accept": "image/jpeg,image/png,image/webp"}),
     )
 
-    def clean_photo(self):
-        photo = self.cleaned_data["photo"]
+    crop_x = forms.IntegerField(
+        label="Horizontal position", min_value=0, max_value=100, initial=50,
+        required=False, widget=forms.NumberInput(attrs={"type": "range"}),
+    )
+    crop_y = forms.IntegerField(
+        label="Vertical position", min_value=0, max_value=100, initial=50,
+        required=False, widget=forms.NumberInput(attrs={"type": "range"}),
+    )
+    crop_zoom = forms.IntegerField(
+        label="Zoom", min_value=100, max_value=300, initial=100,
+        required=False, widget=forms.NumberInput(attrs={"type": "range"}),
+    )
+
+    def clean(self):
+        cleaned = super().clean()
+        if self.errors:
+            return cleaned
+        x, y, zoom = (
+            self.fields[name].initial if cleaned[name] is None else cleaned[name]
+            for name in ("crop_x", "crop_y", "crop_zoom")
+        )
+        try:
+            cleaned["photo"] = self.normalize_photo(cleaned["photo"], x, y, zoom)
+        except forms.ValidationError as error:
+            self.add_error("photo", error)
+        return cleaned
+
+    @staticmethod
+    def normalize_photo(photo, x, y, zoom):
         if photo.size > 2 * 1024 * 1024:
             raise forms.ValidationError("Choose an image that is 2 MB or smaller.")
         try:
@@ -90,7 +117,13 @@ class ProfilePictureForm(forms.Form):
                     raise forms.ValidationError("Choose an image up to 4,096 pixels per side.")
                 if getattr(image, "is_animated", False):
                     raise forms.ValidationError("Choose a still image.")
-                cropped = ImageOps.fit(ImageOps.exif_transpose(image).convert("RGBA"), (256, 256))
+                oriented = ImageOps.exif_transpose(image).convert("RGBA")
+                side = min(oriented.size) * 100 / zoom
+                left = (oriented.width - side) * x / 100
+                top = (oriented.height - side) * y / 100
+                cropped = oriented.resize(
+                    (256, 256), Image.Resampling.LANCZOS, box=(left, top, left + side, top + side),
+                )
                 # Rebuild from pixels to discard metadata and any embedded profile.
                 normalized = Image.frombytes("RGBA", cropped.size, cropped.tobytes())
                 output = BytesIO()
@@ -98,3 +131,10 @@ class ProfilePictureForm(forms.Form):
                 return output.getvalue()
         except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as error:
             raise forms.ValidationError("Upload a valid JPEG, PNG, or WebP image.") from error
+
+
+class DeleteAccountForm(forms.Form):
+    password = forms.CharField(
+        label="Current password", strip=False, max_length=4096,
+        widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}),
+    )

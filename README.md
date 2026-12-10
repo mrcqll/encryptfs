@@ -47,6 +47,10 @@ Open http://127.0.0.1:9000/register/ and create a synthetic reviewer account suc
 
 With Docker and Compose available, prepare `.env` as above and run `docker compose up --build`. You can use `ENCRYPTFS_PORT=19002 docker compose up --build` to choose a different port. The named `app_data` volume stores the SQLite database and encrypted objects. `docker compose down` keeps the volume.
 
+## Account controls
+
+The Account page lets users crop a profile photo and delete their account after confirming their password. Account deletion removes the live account, files, encrypted objects, share links, profile photo, and activity from the application database. The operator must convert any remaining Milestone 1 uploads before account deletion and manage the retention of external backups.
+
 ## Configuration and hosting
 
 | Variable | Purpose |

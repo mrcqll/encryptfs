@@ -30,7 +30,7 @@
 
         <div class="account">
             <a class="account-profile" href="{% url 'account' %}" aria-label="Account"
-               {% if request.resolver_match.url_name == 'account' %}aria-current="page"{% endif %}>
+               {% if request.resolver_match.url_name == 'account' or request.resolver_match.url_name == 'delete_account' %}aria-current="page"{% endif %}>
                 <span class="account-avatar" aria-hidden="true">{% include "files/avatar.html" %}</span>
                 <span class="account-details">
                     <span>Account</span>

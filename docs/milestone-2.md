@@ -4,7 +4,7 @@
 
 | Proposal | Implementation and expected outcome | Verification |
 | --- | --- | --- |
-| US-01, US-02 | Valid email and strong password create a sign-in. Case-insensitive duplicates, invalid emails and weak passwords are rejected. Bad sign-ins give a generic message and logout clears the session. | Django registration, authentication, session and private profile photo tests |
+| US-01, US-02 | Valid email and strong password create a sign-in. Case-insensitive duplicates, invalid emails and weak passwords are rejected. Bad sign-ins give a generic message and logout clears the session. | Django registration, authentication, session, private profile photo and password-confirmed account deletion tests |
 | US-03, US-04, US-05 | A file within the upload limit appears on the owner's dashboard with its original display name, size and upload time. Storage contains authenticated ciphertext. The owner retrieves the exact bytes and filename as an attachment. | Django tests verify the limit boundary, storage, metadata, download headers and bytes. |
 | US-06, US-07 | A signed-out recipient downloads the linked file. Owners can choose a reusable or one-time link. The Share links sidebar page shows each owner's link statuses across their files. A file can receive a new link once its active links have expired, been revoked, or been used up. Invalid, expired, revoked and already used one-time shares return the same denial. The owner retains access after revocation. | Django tests verify download, timestamp-driven expiration, invalid tokens, revocation, one-time redemption and duplicate submission prevention. |
 | US-08 | Uploads, downloads, share creation, shared downloads, revocation and deletion appear in the owner's recent activity. Owners can clear their own activity history after confirmation. | Django tests check event types, absence of tokens, owner-only clearing and isolation from another account. |
@@ -18,7 +18,7 @@
 
 ### Release verification
 
-- The Milestone 1 baseline passed Django checks and ran zero tests. The milestone passes Django checks, the migration drift check and 27 tests. Fresh Python and Compose setups applied migrations and collected both static assets.
+- The Milestone 1 baseline passed Django checks and ran zero tests. The milestone passes Django checks, the migration drift check and 30 tests. Fresh Python and Compose setups applied migrations and collected both static assets.
 - A headless Chrome walkthrough against Compose and against a separate local HTTPS instance exercised registration, sign-in, private upload, exact byte and filename recovery, signed-out sharing, revocation, second-account denial, activity and deletion. Browser request URLs contained no share token.
 - The HTTPS configuration enables host-level HSTS. Django's deploy check reports the optional subdomain coverage and preload settings, which depend on the final hosting domain.
 

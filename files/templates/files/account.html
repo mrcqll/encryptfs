@@ -1,4 +1,5 @@
 {% extends "files/base.html" %}
+{% load static %}
 {% block title %}Account · Encryptfs{% endblock %}
 
 {% block content %}
@@ -20,10 +21,26 @@
 
 <section class="card account-card">
     <h2>Profile photo</h2>
-    <p>Choose a JPEG, PNG, or WebP up to 2 MB. Photos are cropped to a square.</p>
+    <p>Choose a JPEG, PNG, or WebP up to 2 MB. You can adjust the square crop before saving.</p>
     <form method="post" enctype="multipart/form-data">
         {% csrf_token %}
-        {{ form.as_p }}
+        {{ form.non_field_errors }}
+        <div class="photo-field">{{ form.photo.as_field_group }}</div>
+        {{ form.crop_x.errors }}
+        {{ form.crop_y.errors }}
+        {{ form.crop_zoom.errors }}
+        <fieldset id="photo-crop" class="photo-crop" hidden>
+            <legend>Crop photo</legend>
+            <div class="crop-layout">
+                <canvas id="crop-preview" width="256" height="256" role="img" aria-label="Profile photo crop preview"></canvas>
+                <div class="crop-controls">
+                    <div>{{ form.crop_zoom.label_tag }}{{ form.crop_zoom }}</div>
+                    <div>{{ form.crop_x.label_tag }}{{ form.crop_x }}</div>
+                    <div>{{ form.crop_y.label_tag }}{{ form.crop_y }}</div>
+                </div>
+            </div>
+        </fieldset>
+        <p id="crop-feedback" class="crop-feedback" role="status"></p>
         <button type="submit">Save photo</button>
     </form>
     {% if has_profile_picture %}
@@ -33,4 +50,10 @@
     </form>
     {% endif %}
 </section>
+<section class="card account-card account-danger">
+    <h2>Delete account</h2>
+    <p>Permanently remove your account and its stored files, share links, and activity.</p>
+    <a class="btn button-danger" href="{% url 'delete_account' %}">Delete account</a>
+</section>
+<script src="{% static 'files/profile-crop.js' %}" defer></script>
 {% endblock %}

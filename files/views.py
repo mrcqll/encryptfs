@@ -6,7 +6,7 @@ from io import BytesIO
 from cryptography.exceptions import InvalidTag
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import authenticate, get_user_model, login
+from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.hashers import make_password
 from django.db import DatabaseError, IntegrityError, transaction
@@ -16,7 +16,9 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from .forms import FileUploadForm, ProfilePictureForm, RegistrationForm, ShareForm, SignInForm
+from .forms import (
+    DeleteAccountForm, FileUploadForm, ProfilePictureForm, RegistrationForm, ShareForm, SignInForm,
+)
 from .models import Activity, EncryptedObject, LoginEmail, ProfilePicture, Share, UploadedFile
 from .security import (
     TOKEN_LENGTH, decrypt, logger, record_request, save_encrypted, seal, share_token, token_digest, unseal,
@@ -338,3 +340,32 @@ def remove_profile_picture(request):
     ProfilePicture.objects.filter(user=request.user).delete()
     messages.success(request, "Profile photo removed.")
     return redirect("account")
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def delete_account(request):
+    has_legacy_uploads = UploadedFile.objects.filter(owner=request.user).exclude(file="").exists()
+    form = DeleteAccountForm(request.POST if request.method == "POST" else None)
+    if request.method == "POST" and not has_legacy_uploads:
+        if not record_request(request, "delete-account", settings.LOGIN_ATTEMPTS_PER_MINUTE):
+            logger.warning("Account deletion rate limit reached")
+            return throttled()
+        if form.is_valid():
+            if not request.user.check_password(form.cleaned_data["password"]):
+                logger.warning("Account deletion password check denied")
+                form.add_error("password", "Incorrect password.")
+            else:
+                try:
+                    with transaction.atomic():
+                        get_user_model().objects.filter(pk=request.user.pk).delete()
+                except DatabaseError:
+                    logger.warning("Account could not be deleted")
+                    form.add_error(None, "The account could not be deleted. Try again.")
+                else:
+                    logout(request)
+                    messages.success(request, "Your account was deleted.")
+                    return redirect("login")
+    return render(request, "files/delete_account.html", {
+        "form": form, "has_legacy_uploads": has_legacy_uploads,
+    })

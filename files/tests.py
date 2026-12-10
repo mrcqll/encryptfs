@@ -100,6 +100,7 @@ class MilestoneTests(TestCase):
         for name, args, method in [
             ("dashboard", [], "get"), ("activity", [], "get"), ("upload", [], "post"),
             ("share_links", [], "get"), ("clear_activity", [], "get"), ("clear_activity", [], "post"),
+            ("delete_account", [], "get"), ("delete_account", [], "post"),
             ("download", [1], "get"), ("delete_confirm", [1], "get"), ("delete", [1], "post"),
             ("shares", [1], "get"), ("shares", [1], "post"), ("revoke", [1, 1], "post"),
         ]:
@@ -356,6 +357,27 @@ class MilestoneTests(TestCase):
         self.assertRedirects(self.client.post(reverse("remove_profile_picture")), account)
         self.assertEqual(self.client.get(photo).status_code, 404)
 
+    def test_profile_picture_uses_validated_crop_coordinates(self):
+        account = reverse("account")
+        image = Image.new("RGB", (400, 200), "red")
+        image.paste("blue", (200, 0, 400, 200))
+        source = BytesIO()
+        image.save(source, format="PNG")
+
+        def upload_crop(**crop):
+            return self.client.post(account, {
+                **crop, "photo": SimpleUploadedFile("crop.png", source.getvalue(), content_type="image/png"),
+            })
+
+        response = upload_crop(crop_x=100, crop_y=50, crop_zoom=200)
+        self.assertRedirects(response, account)
+        saved = self.client.get(reverse("profile_picture")).content
+        with Image.open(BytesIO(saved)) as normalized:
+            self.assertEqual(normalized.getpixel((0, 0)), (0, 0, 255, 255))
+        response = upload_crop(crop_x=101, crop_y=50, crop_zoom=200)
+        self.assertTrue(response.context["form"].has_error("crop_x"))
+        self.assertEqual(self.client.get(reverse("profile_picture")).content, saved)
+
     def test_profile_picture_validation_and_request_guards(self):
         account = reverse("account")
         photo = reverse("profile_picture")
@@ -383,6 +405,45 @@ class MilestoneTests(TestCase):
                 })
                 self.assertContains(response, error)
         self.assertFalse(ProfilePicture.objects.exists())
+
+    def test_delete_account_requires_password_and_removes_owner_data(self):
+        upload = self.upload()
+        share, token = self.share(upload)
+        ProfilePicture.objects.create(user=self.owner, payload=b"synthetic")
+        other_upload = UploadedFile.objects.create(owner=self.other, original_name="other.txt")
+        Activity.objects.create(owner=self.other, filename="other.txt", kind=Activity.Kind.UPLOAD)
+        second_owner_session = Client()
+        second_owner_session.force_login(self.owner)
+        owner_id = self.owner.pk
+        route = reverse("delete_account")
+
+        self.assertContains(self.client.get(route), "Delete account?")
+        secured = Client(enforce_csrf_checks=True)
+        secured.force_login(self.owner)
+        self.assertEqual(secured.post(route, {"password": PASSWORD}).status_code, 403)
+        self.assertContains(self.client.post(route, {"password": "incorrect"}), "Incorrect password.")
+        self.assertTrue(self.users.objects.filter(pk=owner_id).exists())
+        self.assertTrue(Share.objects.filter(pk=share.pk).exists())
+
+        self.assertRedirects(self.client.post(route, {"password": PASSWORD}), reverse("login"))
+        self.assertFalse(self.users.objects.filter(pk=owner_id).exists())
+        self.assertFalse(LoginEmail.objects.filter(user_id=owner_id).exists())
+        self.assertFalse(ProfilePicture.objects.filter(user_id=owner_id).exists())
+        self.assertFalse(UploadedFile.objects.filter(pk=upload.pk).exists())
+        self.assertFalse(EncryptedObject.objects.filter(upload_id=upload.pk).exists())
+        self.assertFalse(Share.objects.filter(pk=share.pk).exists())
+        self.assertFalse(Activity.objects.filter(owner_id=owner_id).exists())
+        self.assertTrue(UploadedFile.objects.filter(pk=other_upload.pk).exists())
+        self.assertTrue(Activity.objects.filter(owner=self.other).exists())
+        self.assertRedirects(second_owner_session.get(reverse("account")), "/login/?next=/account/")
+        self.assertEqual(self.recipient.post(reverse("shared"), {"token": token}).status_code, 404)
+
+    def test_delete_account_requires_legacy_upload_conversion(self):
+        upload = UploadedFile.objects.create(owner=self.owner, file="uploads/legacy.txt")
+        response = self.client.post(reverse("delete_account"), {"password": PASSWORD})
+        self.assertContains(response, "still has legacy uploads")
+        self.assertTrue(self.users.objects.filter(pk=self.owner.pk).exists())
+        self.assertTrue(UploadedFile.objects.filter(pk=upload.pk).exists())
 
     def test_clear_activity_requires_confirmation_and_affects_only_the_owner(self):
         upload = self.upload()
