@@ -122,14 +122,15 @@ def upload_file(request):
     return render(request, "files/upload.html", {"form": form, "max_bytes": settings.MAX_UPLOAD_BYTES})
 
 
-def attachment(upload, kind, request):
+def verified_contents(upload):
     try:
-        plaintext = decrypt(upload.encrypted)
+        return decrypt(upload.encrypted)
     except (EncryptedObject.DoesNotExist, InvalidTag, ValueError):
         logger.warning("Encrypted file unavailable")
         raise Http404("File unavailable") from None
-    if request.method == "GET" or kind == Activity.Kind.SHARED_DOWNLOAD:
-        log_activity(upload, kind)
+
+
+def attachment(upload, plaintext):
     return FileResponse(
         BytesIO(plaintext), as_attachment=True, filename=upload.display_name,
         content_type="application/octet-stream",
@@ -139,7 +140,11 @@ def attachment(upload, kind, request):
 @login_required
 @require_safe
 def download_file(request, file_id):
-    return attachment(owner_file(request, file_id), Activity.Kind.DOWNLOAD, request)
+    upload = owner_file(request, file_id)
+    response = attachment(upload, verified_contents(upload))
+    if request.method == "GET":
+        log_activity(upload, Activity.Kind.DOWNLOAD)
+    return response
 
 
 @login_required
@@ -177,6 +182,7 @@ def manage_shares(request, file_id):
                 Share.objects.create(
                     upload=upload, token_digest=token_digest(token),
                     expires_at=timezone.now() + timedelta(minutes=form.cleaned_data["duration"]),
+                    one_time=form.cleaned_data["one_time"],
                 )
                 log_activity(upload, Activity.Kind.SHARE)
                 link = request.build_absolute_uri(reverse("shared")) + "#" + token
@@ -210,11 +216,23 @@ def shared_download(request):
     token = request.POST.get("token", "")
     if re.fullmatch(r"[A-Za-z0-9_-]{%d}" % TOKEN_LENGTH, token):
         share = Share.objects.select_related("upload").filter(
-            token_digest=token_digest(token), revoked_at__isnull=True, expires_at__gt=timezone.now(),
+            token_digest=token_digest(token), revoked_at__isnull=True,
+            used_at__isnull=True, expires_at__gt=timezone.now(),
         ).first()
         if share:
             try:
-                return attachment(share.upload, Activity.Kind.SHARED_DOWNLOAD, request)
+                plaintext = verified_contents(share.upload)
+                with transaction.atomic():
+                    if share.one_time:
+                        now = timezone.now()
+                        claimed = Share.objects.filter(
+                            pk=share.pk, used_at__isnull=True, revoked_at__isnull=True,
+                            expires_at__gt=now,
+                        ).update(used_at=now)
+                        if not claimed:
+                            raise Http404
+                    log_activity(share.upload, Activity.Kind.SHARED_DOWNLOAD)
+                return attachment(share.upload, plaintext)
             except Http404:
                 pass
     logger.warning("Shared download denied")

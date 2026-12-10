@@ -255,7 +255,7 @@ h3 { font-size: 1rem; }
 .auth-card > p:last-child { margin-bottom: 0; color: var(--muted); font-size: .9rem; }
 
 label { font-size: .9rem; font-weight: 650; }
-input:not([type="hidden"]) {
+input:not([type="hidden"], [type="checkbox"]) {
     display: block;
     width: 100%;
     margin: .35rem 0 .55rem;
@@ -264,6 +264,13 @@ input:not([type="hidden"]) {
     border-radius: .5rem;
     background: #fff;
     color: var(--ink);
+}
+input[type="checkbox"] {
+    width: 1rem;
+    height: 1rem;
+    margin: 0 .35rem;
+    vertical-align: middle;
+    accent-color: var(--accent);
 }
 input::file-selector-button {
     margin-right: .65rem;

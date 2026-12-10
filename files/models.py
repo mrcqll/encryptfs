@@ -37,12 +37,16 @@ class Share(models.Model):
     token_digest = models.CharField(max_length=64, unique=True, editable=False)
     expires_at = models.DateTimeField()
     revoked_at = models.DateTimeField(null=True)
+    one_time = models.BooleanField(default=False)
+    used_at = models.DateTimeField(null=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     @property
     def status(self):
         if self.revoked_at:
             return "Revoked"
+        if self.used_at:
+            return "Used"
         if self.expires_at <= timezone.now():
             return "Expired"
         return "Active"

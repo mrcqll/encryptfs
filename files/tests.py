@@ -18,6 +18,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .models import Activity, EncryptedObject, LoginEmail, Share, UploadedFile
+from .security import decrypt
 
 PASSWORD = "Reviewer-synthetic-passphrase-902"
 DATA = b"<!doctype html><title>Synthetic fixture</title>\x00\xff"
@@ -50,8 +51,11 @@ class MilestoneTests(TestCase):
         self.assertRedirects(response, reverse("dashboard"))
         return UploadedFile.objects.latest("pk")
 
-    def share(self, upload):
-        response = self.client.post(reverse("shares", args=[upload.pk]), {"duration": 15})
+    def share(self, upload, *, one_time=False):
+        data = {"duration": 15}
+        if one_time:
+            data["one_time"] = "on"
+        response = self.client.post(reverse("shares", args=[upload.pk]), data)
         self.assertEqual(response.status_code, 200)
         token = response.context["link"].split("#", 1)[1]
         self.assertContains(response, token)
@@ -200,6 +204,49 @@ class MilestoneTests(TestCase):
             b"".join(self.client.get(reverse("download", args=[upload.pk])).streaming_content), DATA,
         )
 
+    def test_one_time_share_denies_second_redemption(self):
+        upload = self.upload()
+        share, token = self.share(upload, one_time=True)
+        route = reverse("shared")
+        self.assertEqual(self.recipient.get(route).status_code, 200)
+        share.refresh_from_db()
+        self.assertIsNone(share.used_at)
+        response = self.recipient.post(route, {"token": token})
+        self.assertEqual(b"".join(response.streaming_content), DATA)
+        share.refresh_from_db()
+        self.assertIsNotNone(share.used_at)
+        self.assertContains(self.client.get(reverse("shares", args=[upload.pk])), "Used")
+        self.assertContains(
+            Client().post(route, {"token": token}), "This share link is unavailable.", status_code=404,
+        )
+        self.assertEqual(Activity.objects.filter(kind=Activity.Kind.SHARED_DOWNLOAD).count(), 1)
+        self.assertEqual(
+            b"".join(self.client.get(reverse("download", args=[upload.pk])).streaming_content), DATA,
+        )
+
+    def test_reusable_share_allows_repeat_downloads(self):
+        upload = self.upload()
+        share, token = self.share(upload)
+        for recipient in (self.recipient, Client()):
+            response = recipient.post(reverse("shared"), {"token": token})
+            self.assertEqual(b"".join(response.streaming_content), DATA)
+        share.refresh_from_db()
+        self.assertIsNone(share.used_at)
+        self.assertEqual(Activity.objects.filter(kind=Activity.Kind.SHARED_DOWNLOAD).count(), 2)
+
+    def test_one_time_share_cannot_serve_after_another_request_claims_it(self):
+        upload = self.upload()
+        share, token = self.share(upload, one_time=True)
+
+        def decrypt_after_other_claim(obj):
+            Share.objects.filter(pk=share.pk).update(used_at=timezone.now())
+            return decrypt(obj)
+
+        with patch("files.views.decrypt", side_effect=decrypt_after_other_claim):
+            response = self.recipient.post(reverse("shared"), {"token": token})
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(Activity.objects.filter(kind=Activity.Kind.SHARED_DOWNLOAD).exists())
+
     def test_expiration_validation(self):
         upload = self.upload()
         for duration in [0, 1441, "invalid"]:
@@ -234,7 +281,7 @@ class MilestoneTests(TestCase):
 
     def test_corrupt_and_missing_ciphertext(self):
         upload = self.upload()
-        share, token = self.share(upload)
+        share, token = self.share(upload, one_time=True)
         EncryptedObject.objects.filter(upload=upload).update(payload=b"x" * 40)
         self.assertEqual(self.client.get(reverse("download", args=[upload.pk])).status_code, 404)
         self.assertEqual(self.recipient.post(reverse("shared"), {"token": token}).status_code, 404)
@@ -243,7 +290,8 @@ class MilestoneTests(TestCase):
         self.assertFalse(Activity.objects.filter(kind__in=[
             Activity.Kind.DOWNLOAD, Activity.Kind.SHARED_DOWNLOAD,
         ]).exists())
-        self.assertTrue(Share.objects.filter(pk=share.pk).exists())
+        share.refresh_from_db()
+        self.assertIsNone(share.used_at)
 
     @override_settings(LOGIN_ATTEMPTS_PER_MINUTE=2, SHARE_ATTEMPTS_PER_MINUTE=1)
     @patch("files.security.time.time", return_value=1_800_000_000)
@@ -297,8 +345,8 @@ class MilestoneTests(TestCase):
 class LegacyMigrationTests(TransactionTestCase):
     def test_migration_keeps_original_users_and_files(self):
         old = [("files", "0001_initial")]
-        new = [("files", "0003_legacy_login_emails")]
         executor = MigrationExecutor(connection)
+        new = executor.loader.graph.leaf_nodes()
         executor.migrate(old)
         try:
             old_apps = executor.loader.project_state(old).apps

@@ -64,3 +64,7 @@ class ShareForm(forms.Form):
         label="Expires in (minutes)", min_value=1, max_value=1440, initial=60,
         help_text="Choose 1–1,440 minutes (up to 24 hours).",
     )
+    one_time = forms.BooleanField(
+        label="One-time use", required=False,
+        help_text="Allow one download. Leave unchecked to allow repeat downloads until expiration.",
+    )
