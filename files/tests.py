@@ -270,6 +270,7 @@ class MilestoneTests(TestCase):
         upload = self.upload()
         route = reverse("shares", args=[upload.pk])
         creation_key = self.client.get(route).context["form"]["creation_key"].value()
+        other_tab = self.client.get(route).context["form"]["creation_key"].value()
         data = {"duration": 15, "creation_key": creation_key}
         for _ in range(2):
             self.assertRedirects(
@@ -285,13 +286,41 @@ class MilestoneTests(TestCase):
         self.assertEqual(Share.objects.filter(upload=upload).count(), 1)
         self.assertEqual(Activity.objects.filter(kind=Activity.Kind.SHARE).count(), 1)
 
-        new_key = refreshed.context["form"]["creation_key"].value()
-        self.assertNotEqual(new_key, creation_key)
+        self.assertNotEqual(other_tab, creation_key)
+        self.assertNotContains(refreshed, "Create share link")
         self.assertRedirects(
-            self.client.post(route, {"duration": 15, "creation_key": new_key}),
+            self.client.post(route, {"duration": 15, "creation_key": other_tab}),
             route, status_code=303, fetch_redirect_response=False,
         )
-        self.assertEqual(Share.objects.filter(upload=upload).count(), 2)
+        self.assertEqual(Share.objects.filter(upload=upload).count(), 1)
+
+    def test_can_create_new_link_after_revocation_expiration_or_use(self):
+        for end in ("revoke", "expire", "use"):
+            with self.subTest(end=end):
+                upload = self.upload()
+                share, token = self.share(upload, one_time=(end == "use"))
+                if end == "revoke":
+                    self.client.post(reverse("revoke", args=[upload.pk, share.pk]))
+                elif end == "expire":
+                    Share.objects.filter(pk=share.pk).update(expires_at=timezone.now() - timedelta(seconds=1))
+                else:
+                    self.recipient.post(reverse("shared"), {"token": token}).close()
+                replacement, _ = self.share(upload)
+                self.assertNotEqual(replacement.pk, share.pk)
+                self.assertEqual(upload.shares.active(timezone.now()).count(), 1)
+
+    def test_active_links_from_before_upgrade_also_block_creation(self):
+        upload = self.upload()
+        share, _ = self.share(upload)
+        Share.objects.filter(pk=share.pk).update(occupies_active_slot=False)
+        route = reverse("shares", args=[upload.pk])
+        form_page = self.client.get(route)
+        self.assertContains(form_page, "already has an active link")
+        response = self.client.post(route, {
+            "duration": 15, "creation_key": form_page.context["form"]["creation_key"].value(),
+        })
+        self.assertRedirects(response, route, status_code=303, fetch_redirect_response=False)
+        self.assertEqual(upload.shares.count(), 1)
 
     def test_owner_deletion_and_activity(self):
         upload = self.upload()

@@ -190,24 +190,33 @@ def manage_shares(request, file_id):
                 form.add_error(None, "This file is unavailable for sharing.")
             else:
                 creation_key = form.cleaned_data["creation_key"]
+                now = timezone.now()
+                active = upload.shares.active(now)
+                share = None
                 try:
                     with transaction.atomic():
-                        share = Share.objects.create(
-                            upload=upload, creation_key=creation_key,
-                            token_digest=token_digest(share_token(upload.pk, creation_key)),
-                            expires_at=timezone.now() + timedelta(minutes=form.cleaned_data["duration"]),
-                            one_time=form.cleaned_data["one_time"],
-                        )
-                        log_activity(upload, Activity.Kind.SHARE)
+                        upload.shares.filter(
+                            occupies_active_slot=True, expires_at__lte=now,
+                        ).update(occupies_active_slot=False)
+                        if not active.exists() and not upload.shares.filter(creation_key=creation_key).exists():
+                            share = Share.objects.create(
+                                upload=upload, creation_key=creation_key, occupies_active_slot=True,
+                                token_digest=token_digest(share_token(upload.pk, creation_key)),
+                                expires_at=now + timedelta(minutes=form.cleaned_data["duration"]),
+                                one_time=form.cleaned_data["one_time"],
+                            )
+                            log_activity(upload, Activity.Kind.SHARE)
                 except IntegrityError:
-                    if not upload.shares.filter(creation_key=creation_key).exists():
+                    if not (active.exists() or upload.shares.filter(creation_key=creation_key).exists()):
                         raise
-                else:
+                    share = None
+                if share is not None:
                     request.session[receipt_key] = share.pk
                 return HttpResponseRedirect(reverse("shares", args=[upload.pk]), status=303)
     return render(request, "files/shares.html", {
         "upload": upload, "form": form, "link": link,
         "shares": upload.shares.order_by("-created_at", "-pk"),
+        "active_count": upload.shares.active(timezone.now()).count(),
     })
 
 
@@ -220,7 +229,9 @@ def revoke_share(request, file_id, share_id):
         if not shares.exists():
             logger.warning("Share management denied")
             raise Http404
-        if shares.filter(revoked_at__isnull=True).update(revoked_at=timezone.now()):
+        if shares.filter(revoked_at__isnull=True).update(
+            revoked_at=timezone.now(), occupies_active_slot=False,
+        ):
             log_activity(upload, Activity.Kind.REVOKE)
     return redirect("shares", file_id=file_id)
 
@@ -234,9 +245,8 @@ def shared_download(request):
         return throttled()
     token = request.POST.get("token", "")
     if re.fullmatch(r"[A-Za-z0-9_-]{%d}" % TOKEN_LENGTH, token):
-        share = Share.objects.select_related("upload").filter(
-            token_digest=token_digest(token), revoked_at__isnull=True,
-            used_at__isnull=True, expires_at__gt=timezone.now(),
+        share = Share.objects.active(timezone.now()).select_related("upload").filter(
+            token_digest=token_digest(token),
         ).first()
         if share:
             try:
@@ -244,10 +254,9 @@ def shared_download(request):
                 with transaction.atomic():
                     if share.one_time:
                         now = timezone.now()
-                        claimed = Share.objects.filter(
-                            pk=share.pk, used_at__isnull=True, revoked_at__isnull=True,
-                            expires_at__gt=now,
-                        ).update(used_at=now)
+                        claimed = Share.objects.active(now).filter(pk=share.pk).update(
+                            used_at=now, occupies_active_slot=False,
+                        )
                         if not claimed:
                             raise Http404
                     log_activity(share.upload, Activity.Kind.SHARED_DOWNLOAD)

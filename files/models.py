@@ -32,7 +32,14 @@ class EncryptedObject(models.Model):
     payload = models.BinaryField(editable=False)
 
 
+class ShareQuerySet(models.QuerySet):
+    def active(self, at):
+        return self.filter(revoked_at__isnull=True, used_at__isnull=True, expires_at__gt=at)
+
+
 class Share(models.Model):
+    objects = ShareQuerySet.as_manager()
+
     upload = models.ForeignKey(UploadedFile, on_delete=models.CASCADE, related_name="shares")
     token_digest = models.CharField(max_length=64, unique=True, editable=False)
     expires_at = models.DateTimeField()
@@ -40,11 +47,16 @@ class Share(models.Model):
     one_time = models.BooleanField(default=False)
     used_at = models.DateTimeField(null=True)
     creation_key = models.UUIDField(null=True, editable=False)
+    occupies_active_slot = models.BooleanField(default=False, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["upload", "creation_key"], name="unique_share_creation"),
+            models.UniqueConstraint(
+                fields=["upload"], condition=models.Q(occupies_active_slot=True),
+                name="unique_active_share_per_upload",
+            ),
         ]
 
     @property

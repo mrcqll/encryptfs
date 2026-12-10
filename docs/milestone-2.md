@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | US-01, US-02 | Valid email and strong password create a sign-in. Case-insensitive duplicates, invalid emails and weak passwords are rejected. Bad sign-ins give a generic message and logout clears the session. | Django registration, authentication and session tests |
 | US-03, US-04, US-05 | A file within the upload limit appears on the owner's dashboard with its original display name, size and upload time. Storage contains authenticated ciphertext. The owner retrieves the exact bytes and filename as an attachment. | Django tests verify the limit boundary, storage, metadata, download headers and bytes. |
-| US-06, US-07 | A signed-out recipient downloads the linked file. Owners can choose reusable or one-time links. Invalid, expired, revoked and already used one-time shares return the same denial. The owner retains access after revocation. | Django tests verify download, timestamp-driven expiration, invalid tokens, revocation, one-time redemption and duplicate submission prevention. |
+| US-06, US-07 | A signed-out recipient downloads the linked file. Owners can choose a reusable or one-time link. A file can receive a new link once its active links have expired, been revoked, or been used up. Invalid, expired, revoked and already used one-time shares return the same denial. The owner retains access after revocation. | Django tests verify download, timestamp-driven expiration, invalid tokens, revocation, one-time redemption and duplicate submission prevention. |
 | US-08 | Uploads, downloads, share creation, shared downloads, revocation and deletion appear in the owner's recent activity. | Django tests check event types, absence of tokens and isolation from another account. |
 | MU-01 | Owner-scoped queries cover files, share management and activity. Private mutations require POST and CSRF. | A second account receives 404 for attempts on another owner's file. Anonymous private access redirects to sign-in. CSRF and method tests exercise the mutation routes. |
 | MU-02 | Django hashes passwords. A database-backed fixed-minute counter allows eight login submissions per peer address. Denial and throttling messages contain no credentials or raw address. | Deterministic counter tests check generic errors, HTTP 429 and rollover. |
@@ -18,7 +18,7 @@
 
 ### Release verification
 
-- The Milestone 1 baseline passed Django checks and ran zero tests. The milestone passes Django checks, the migration drift check and 21 tests. Fresh Python and Compose setups applied migrations and collected both static assets.
+- The Milestone 1 baseline passed Django checks and ran zero tests. The milestone passes Django checks, the migration drift check and 23 tests. Fresh Python and Compose setups applied migrations and collected both static assets.
 - A headless Chrome walkthrough against Compose and against a separate local HTTPS instance exercised registration, sign-in, private upload, exact byte and filename recovery, signed-out sharing, revocation, second-account denial, activity and deletion. Browser request URLs contained no share token.
 - The HTTPS configuration enables host-level HSTS. Django's deploy check reports the optional subdomain coverage and preload settings, which depend on the final hosting domain.
 

@@ -17,11 +17,22 @@
     </div>
     <script src="{% static 'files/copy-share-link.js' %}" defer></script>
     {% endif %}
+    {% if active_count %}
+    <p class="share-limit">
+        {% if active_count > 1 %}
+            This file has {{ active_count }} active links. Revoke any links you no longer want to use.
+        {% else %}
+            This file already has an active link.
+        {% endif %}
+        You can create a new link after the active links are revoked, expire, or are used up.
+    </p>
+    {% else %}
     <form method="post">
         {% csrf_token %}
         {{ form.as_p }}
         <button type="submit">Create share link</button>
     </form>
+    {% endif %}
 </section>
 <section class="card table-scroll">
     <h2>Share links</h2>

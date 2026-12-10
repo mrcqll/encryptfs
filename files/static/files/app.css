@@ -311,6 +311,8 @@ form > button + a { margin-left: .7rem; }
 .alert { background: #fceff2; border: 1px solid #f0ccd4; }
 .notice { margin: 0 0 1rem; background: #e9f7ef; border: 1px solid #bee3cd; color: #215f3e; }
 .share-result { background: var(--accent-soft); }
+.share-limit { color: var(--muted); margin: .9rem 0 0; }
+.share-limit:first-child { margin-top: 0; }
 .share-link-row { display: flex; align-items: stretch; gap: .6rem; margin-top: .35rem; }
 .share-link-row input { min-width: 0; margin: 0; }
 .share-link-row button { flex-shrink: 0; }
