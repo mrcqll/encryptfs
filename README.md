@@ -55,7 +55,7 @@ The Account page lets users crop and recrop a profile photo and delete their acc
 
 ## Configuration and hosting
 
-[AWS EC2](docs/aws.md) hosts the reviewer deployment. [PythonAnywhere](docs/pythonanywhere.md) remains an alternate hosting walkthrough.
+[AWS EC2](docs/aws.md) hosts the reviewer deployment.
 
 | Variable | Purpose |
 | --- | --- |
