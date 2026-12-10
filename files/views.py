@@ -1,5 +1,4 @@
 import re
-import secrets
 import uuid
 from datetime import timedelta
 from io import BytesIO
@@ -11,7 +10,7 @@ from django.contrib.auth import authenticate, get_user_model, login
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.hashers import make_password
 from django.db import DatabaseError, IntegrityError, transaction
-from django.http import FileResponse, Http404, HttpResponse
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseRedirect
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -19,7 +18,9 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from .forms import FileUploadForm, RegistrationForm, ShareForm, SignInForm
 from .models import Activity, EncryptedObject, LoginEmail, Share, UploadedFile
-from .security import TOKEN_LENGTH, decrypt, logger, record_request, save_encrypted, token_digest
+from .security import (
+    TOKEN_LENGTH, decrypt, logger, record_request, save_encrypted, share_token, token_digest,
+)
 
 
 def throttled():
@@ -171,21 +172,39 @@ def delete_file(request, file_id):
 @require_http_methods(["GET", "POST"])
 def manage_shares(request, file_id):
     upload = owner_file(request, file_id)
-    form = ShareForm(request.POST if request.method == "POST" else None)
+    receipt_key = f"created_share_{upload.pk}"
     link = None
-    if form.is_valid():
-        with transaction.atomic():
+    if request.method == "GET":
+        form = ShareForm(initial={"creation_key": uuid.uuid4()})
+        share_id = request.session.pop(receipt_key, None)
+        if share_id is not None:
+            share = upload.shares.filter(pk=share_id).first()
+            if share:
+                token = share_token(upload.pk, share.creation_key)
+                if token_digest(token) == share.token_digest:
+                    link = request.build_absolute_uri(reverse("shared")) + "#" + token
+    else:
+        form = ShareForm(request.POST)
+        if form.is_valid():
             if upload.file or not EncryptedObject.objects.filter(upload=upload).exists():
                 form.add_error(None, "This file is unavailable for sharing.")
             else:
-                token = secrets.token_urlsafe(32)
-                Share.objects.create(
-                    upload=upload, token_digest=token_digest(token),
-                    expires_at=timezone.now() + timedelta(minutes=form.cleaned_data["duration"]),
-                    one_time=form.cleaned_data["one_time"],
-                )
-                log_activity(upload, Activity.Kind.SHARE)
-                link = request.build_absolute_uri(reverse("shared")) + "#" + token
+                creation_key = form.cleaned_data["creation_key"]
+                try:
+                    with transaction.atomic():
+                        share = Share.objects.create(
+                            upload=upload, creation_key=creation_key,
+                            token_digest=token_digest(share_token(upload.pk, creation_key)),
+                            expires_at=timezone.now() + timedelta(minutes=form.cleaned_data["duration"]),
+                            one_time=form.cleaned_data["one_time"],
+                        )
+                        log_activity(upload, Activity.Kind.SHARE)
+                except IntegrityError:
+                    if not upload.shares.filter(creation_key=creation_key).exists():
+                        raise
+                else:
+                    request.session[receipt_key] = share.pk
+                return HttpResponseRedirect(reverse("shares", args=[upload.pk]), status=303)
     return render(request, "files/shares.html", {
         "upload": upload, "form": form, "link": link,
         "shares": upload.shares.order_by("-created_at", "-pk"),

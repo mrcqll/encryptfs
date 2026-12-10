@@ -39,7 +39,13 @@ class Share(models.Model):
     revoked_at = models.DateTimeField(null=True)
     one_time = models.BooleanField(default=False)
     used_at = models.DateTimeField(null=True)
+    creation_key = models.UUIDField(null=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["upload", "creation_key"], name="unique_share_creation"),
+        ]
 
     @property
     def status(self):

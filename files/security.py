@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import logging
 import secrets
@@ -14,7 +15,13 @@ from .models import EncryptedObject, RequestWindow
 
 logger = logging.getLogger(__name__)
 
-TOKEN_LENGTH = 43  # token_urlsafe(32)
+TOKEN_LENGTH = 43  # Unpadded URL-safe base64 encoding of 32 bytes.
+
+
+def share_token(upload_id, creation_key):
+    # A random creation key identifies the submission. Only the server can derive its bearer token.
+    mac = salted_hmac("encryptfs.share", f"{upload_id}:{creation_key}", algorithm="sha256")
+    return base64.urlsafe_b64encode(mac.digest()).rstrip(b"=").decode("ascii")
 
 
 def token_digest(token):

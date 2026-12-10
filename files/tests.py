@@ -52,11 +52,14 @@ class MilestoneTests(TestCase):
         return UploadedFile.objects.latest("pk")
 
     def share(self, upload, *, one_time=False):
-        data = {"duration": 15}
+        route = reverse("shares", args=[upload.pk])
+        creation_key = self.client.get(route).context["form"]["creation_key"].value()
+        data = {"duration": 15, "creation_key": creation_key}
         if one_time:
             data["one_time"] = "on"
-        response = self.client.post(reverse("shares", args=[upload.pk]), data)
-        self.assertEqual(response.status_code, 200)
+        submitted = self.client.post(route, data)
+        self.assertRedirects(submitted, route, status_code=303, fetch_redirect_response=False)
+        response = self.client.get(route)
         token = response.context["link"].split("#", 1)[1]
         self.assertContains(response, token)
         self.assertIn("no-store", response["Cache-Control"])
@@ -249,16 +252,46 @@ class MilestoneTests(TestCase):
 
     def test_expiration_validation(self):
         upload = self.upload()
+        route = reverse("shares", args=[upload.pk])
+        creation_key = self.client.get(route).context["form"]["creation_key"].value()
         for duration in [0, 1441, "invalid"]:
-            response = self.client.post(reverse("shares", args=[upload.pk]), {"duration": duration})
-            self.assertIsNone(response.context["link"])
+            response = self.client.post(route, {"duration": duration, "creation_key": creation_key})
+            self.assertTrue(response.context["form"].has_error("duration"))
         self.assertFalse(Share.objects.exists())
 
         now = timezone.now()
         with patch("files.views.timezone.now", return_value=now):
-            response = self.client.post(reverse("shares", args=[upload.pk]), {"duration": 1440})
-        self.assertContains(response, "Copy link")
+            submitted = self.client.post(route, {"duration": 1440, "creation_key": creation_key})
+        self.assertRedirects(submitted, route, status_code=303, fetch_redirect_response=False)
+        self.assertContains(self.client.get(route), "Copy link")
         self.assertEqual(Share.objects.get().expires_at, now + timedelta(days=1))
+
+    def test_share_creation_is_idempotent_and_refresh_safe(self):
+        upload = self.upload()
+        route = reverse("shares", args=[upload.pk])
+        creation_key = self.client.get(route).context["form"]["creation_key"].value()
+        data = {"duration": 15, "creation_key": creation_key}
+        for _ in range(2):
+            self.assertRedirects(
+                self.client.post(route, data), route, status_code=303, fetch_redirect_response=False,
+            )
+        self.assertContains(self.client.get(route), "Copy link")
+        refreshed = self.client.get(route)
+        self.assertNotContains(refreshed, "Copy link")
+        self.assertRedirects(
+            self.client.post(route, data), route, status_code=303, fetch_redirect_response=False,
+        )
+        self.assertNotContains(self.client.get(route), "Copy link")
+        self.assertEqual(Share.objects.filter(upload=upload).count(), 1)
+        self.assertEqual(Activity.objects.filter(kind=Activity.Kind.SHARE).count(), 1)
+
+        new_key = refreshed.context["form"]["creation_key"].value()
+        self.assertNotEqual(new_key, creation_key)
+        self.assertRedirects(
+            self.client.post(route, {"duration": 15, "creation_key": new_key}),
+            route, status_code=303, fetch_redirect_response=False,
+        )
+        self.assertEqual(Share.objects.filter(upload=upload).count(), 2)
 
     def test_owner_deletion_and_activity(self):
         upload = self.upload()
