@@ -210,4 +210,4 @@ As an **attacker with access to application source code or stored files**, I wan
 
 ## 5. Milestone 2
 
-See the [implementation and reviewer notes](milestone-2.md) for tests, the demo outline, reflection prompts, and the submission checklist.
+Review the [live AWS deployment](https://18-191-154-198.sslip.io/) or follow the [EC2 deployment guide](aws.md). The [implementation and reviewer notes](milestone-2.md) cover tests, the demo outline, reflection prompts, and the Canvas checklist.

@@ -2,16 +2,18 @@
 
 Encryptfs is a Django application for private file storage and time-limited sharing. It encrypts file contents before storage and records owner-visible file activity. See the [project proposal](docs/README.md) for user and misuser stories and the [milestone notes](docs/milestone-2.md) for verification and submission materials.
 
-## Deploy online with PythonAnywhere
+## Review the live AWS deployment
 
-Follow the [PythonAnywhere deployment guide](docs/pythonanywhere.md) to publish the `milestone-2` branch over HTTPS using the platform's Python 3.12 virtual environment and managed WSGI server.
+[Open Encryptfs on AWS](https://18-191-154-198.sslip.io/). Use the [registration page](https://18-191-154-198.sslip.io/register/) to create a disposable reviewer account. Upload a small synthetic file, then create a short-lived link and open it in a signed-out browser profile. Use **Revoke** to verify that the share stops working.
+
+The Milestone 2 submission is on `main`. See the [AWS deployment guide](docs/aws.md) to reproduce the hosted setup and the [milestone notes](docs/milestone-2.md) for verification evidence and the Canvas checklist.
 
 ## Run locally with Python
 
 Use Python 3.11 or 3.12 and a POSIX shell (macOS, Linux, or WSL). Create `.env` once per installation and keep both secrets stable across restarts.
 
 ```sh
-git clone --branch milestone-2 https://github.com/mrcqll/encryptfs.git
+git clone --branch main https://github.com/mrcqll/encryptfs.git
 cd encryptfs
 cp -n .env.example .env
 python3 - <<'PY'
@@ -52,6 +54,8 @@ With Docker and Compose available, prepare `.env` as above and run `docker compo
 The Account page lets users crop and recrop a profile photo and delete their account after confirming their password. Account deletion removes the live account, files, encrypted objects, share links, profile photo, and activity from the application database. Profile photos created before recropping was added can be recropped within their saved square. Upload the original to recover areas outside that square. The operator must convert any remaining Milestone 1 uploads before account deletion and manage the retention of external backups.
 
 ## Configuration and hosting
+
+[AWS EC2](docs/aws.md) hosts the reviewer deployment. [PythonAnywhere](docs/pythonanywhere.md) remains an alternate hosting walkthrough.
 
 | Variable | Purpose |
 | --- | --- |

@@ -1,5 +1,15 @@
 # Milestone 2 reviewer and submission notes
 
+## Reviewer access
+
+- [Public AWS deployment](https://18-191-154-198.sslip.io/)
+- [Create a disposable reviewer account](https://18-191-154-198.sslip.io/register/)
+- [GitHub repository on main](https://github.com/mrcqll/encryptfs/tree/main)
+- [Project README](../README.md) and [AWS deployment instructions](aws.md)
+- [Passing main-branch CI for the submitted application](https://github.com/mrcqll/encryptfs/actions/runs/48471888352)
+
+Use a small synthetic file and a separate browser profile for the signed-out recipient. Create a fresh share link during the walkthrough.
+
 ## Implementation and verification
 
 | Proposal | Implementation and expected outcome | Verification |
@@ -18,7 +28,8 @@
 
 ### Release verification
 
-- The Milestone 1 baseline passed Django checks and ran zero tests. The milestone passes Django checks, the migration drift check and 32 tests. Fresh Python and Compose setups applied migrations and collected both static assets.
+- The public AWS host redirected HTTP to HTTPS and served registration and static CSS with a trusted TLS certificate. A public Chrome walkthrough with disposable accounts verified registration, sign-in, upload, exact filename and byte recovery, signed-out sharing, revocation, second-account denial and activity. The disposable accounts and their files were removed after verification.
+- The Milestone 1 baseline passed Django checks and ran zero tests. The milestone passes Django checks, the migration drift check and 32 tests. Fresh Python and Compose setups applied migrations and collected static assets.
 - A headless Chrome walkthrough against Compose and against a separate local HTTPS instance exercised registration, sign-in, private upload, exact byte and filename recovery, signed-out sharing, revocation, second-account denial, activity and deletion. Browser request URLs contained no share token.
 - The HTTPS configuration enables host-level HSTS. Django's deploy check reports the optional subdomain coverage and preload settings, which depend on the final hosting domain.
 
@@ -32,12 +43,12 @@
 
 ## Demo outline for a 5–8 minute recording
 
-1. **0:00–1:00 — Architecture.** Show browser → Django/Gunicorn → SQLite. Identify the encrypted object table, Django sessions, activity records and environment key. Avoid exposing configuration values.
+1. **0:00–1:00 — Architecture.** Show the browser connecting over HTTPS to the AWS EC2 web server, then Django/Gunicorn and SQLite on persistent storage. Identify the encrypted object table, Django sessions, activity records and environment key. Avoid exposing configuration values.
 2. **1:00–2:00 — Accounts.** Register with a synthetic email, sign out, sign back in and show the user's empty dashboard.
 3. **2:00–3:15 — File storage.** Upload a synthetic file, point out its filename, size and date, then download it. Compare the bytes or show the encryption test. Avoid revealing secrets or private data.
 4. **3:15–4:30 — Sharing and revocation.** Create a short-lived link. Open the full link in a signed-out window and download. Revoke it and repeat the request to show the generic denial. Download again as the owner to show the original remains available.
 5. **4:30–5:30 — Ownership and activity.** Open the owner's private download URL in a second signed-in profile and show the denial. Show the owner activity page and the second account's empty activity.
-6. **5:30–7:00 — Evidence and reviewer access.** Show the CI result and README, including reviewer account creation and native Python commands. Show the PythonAnywhere guide and the verified deployment URL if available. Hide any still-valid share tokens in the published recording.
+6. **5:30–7:00 — Evidence and reviewer access.** Show the public AWS URL, reviewer registration and passing CI run. Point to the README and AWS deployment guide. Hide any still-valid share tokens in the published recording.
 
 ## Reflection outline for 2–3 pages
 
@@ -60,14 +71,14 @@ Use the notes as factual prompts and write the reflection in your own words.
 ### Optional page 3 — Limitations and next steps
 
 - Discuss the scope limits you consider most important, such as malware scanning, key rotation, email verification, and scalability beyond SQLite.
-- Explain the reviewer setup and any difference between local review and a future HTTPS deployment.
+- Explain the differences between local review and the public AWS setup, including HTTPS, persistent storage, and secret configuration.
 - Your notes: Draw your own conclusions, identify what you would do differently, and add the AI-use disclosure required by your course.
 
 ## Canvas checklist
 
-- [ ] Submit the repository link and identify the `milestone-2` branch.
-- [ ] Include the README and reviewer instructions.
-- [ ] Include the verified deployment URL if available, or the local Python instructions.
+- [ ] Submit the [repository on main](https://github.com/mrcqll/encryptfs/tree/main) and the [README](../README.md).
+- [ ] Include the [public AWS URL](https://18-191-154-198.sslip.io/) and [reviewer registration page](https://18-191-154-198.sslip.io/register/).
+- [ ] Include the [passing GitHub Actions run](https://github.com/mrcqll/encryptfs/actions/runs/48471888352) as verification evidence.
 - [ ] Include the 5–8 minute demo recording.
 - [ ] Complete and attach the 2–3 page reflection and the course-required AI-use disclosure.
 - [ ] Confirm the separate project deadline in Canvas before submitting.

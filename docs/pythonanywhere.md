@@ -1,4 +1,6 @@
-# Deploy Encryptfs on PythonAnywhere
+# Alternate hosting with PythonAnywhere
+
+The Milestone 2 reviewer deployment is on [AWS EC2](aws.md). Use this guide for a separate PythonAnywhere installation.
 
 Use PythonAnywhere's managed WSGI server and Python 3.12. SQLite stores both the records and encrypted file contents in a private directory in your account. This setup is meant for a low-traffic class demo using synthetic data. PythonAnywhere recommends a server database for higher-traffic apps. [PythonAnywhere Django setup](https://help.pythonanywhere.com/pages/DeployExistingDjangoProject/) · [Database options](https://help.pythonanywhere.com/pages/KindsOfDatabases/)
 
@@ -12,7 +14,7 @@ Open a PythonAnywhere **Bash** console. Replace `yourname.pythonanywhere.com` wi
 
 ```bash
 cd ~
-git clone --depth 1 --branch milestone-2 https://github.com/mrcqll/encryptfs.git
+git clone --depth 1 --branch main https://github.com/mrcqll/encryptfs.git
 cd encryptfs
 python3.12 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
